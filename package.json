@@ -1,0 +1,28 @@
+{
+  "name": "sitrep",
+  "module": "index.ts",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "koffi": "^3.1.0",
+    "kokoro-js": "^1.2.1",
+    "play-audio": "^0.5.2",
+    "speaker": "^0.5.5"
+  },
+  "trustedDependencies": [
+    "speaker"
+  ]
+}
