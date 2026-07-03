@@ -400,12 +400,19 @@ function setupEventListeners() {
   });
 
   listen('download-progress', function (event) {
-    var progressFill = document.getElementById('progress-fill');
-    var progressText = document.getElementById('progress-text');
     var p = event.payload;
     var pct = p.total > 0 ? Math.round((p.downloaded / p.total) * 100) : 0;
-    progressFill.style.setProperty('--progress', pct + '%');
-    progressText.textContent = pct + '% ' + p.file;
+    if (p.file === 'plugin') {
+      var pluginFill = document.getElementById('plugin-progress-fill');
+      var pluginText = document.getElementById('plugin-progress-text');
+      if (pluginFill) pluginFill.style.setProperty('--progress', pct + '%');
+      if (pluginText) pluginText.textContent = pct + '%';
+    } else {
+      var progressFill = document.getElementById('progress-fill');
+      var progressText = document.getElementById('progress-text');
+      if (progressFill) progressFill.style.setProperty('--progress', pct + '%');
+      if (progressText) progressText.textContent = pct + '% ' + p.file;
+    }
   });
 
   document.getElementById('close-btn').addEventListener('click', function () {
@@ -546,26 +553,33 @@ function setupEventListeners() {
   document.getElementById('install-plugin-btn').addEventListener('click', function () {
     var btn = document.getElementById('install-plugin-btn');
     var pluginStatus = document.getElementById('plugin-status');
+    var pluginProgress = document.getElementById('plugin-download-progress');
     btn.disabled = true;
-    pluginStatus.textContent = 'INSTALLING...';
+    btn.style.display = 'none';
+    pluginStatus.textContent = 'DOWNLOADING...';
     pluginStatus.className = 'init-value';
+    pluginProgress.style.display = 'flex';
     invoke('install_plugin').then(function () {
       invoke('check_plugin_installed').then(function (installed) {
         if (installed) {
           pluginStatus.textContent = 'INSTALLED';
           pluginStatus.className = 'init-value ok';
-          btn.style.display = 'none';
+          pluginProgress.style.display = 'none';
           proceedAfterPlugin();
         } else {
           pluginStatus.textContent = 'FAILED';
           pluginStatus.className = 'init-value missing';
+          btn.style.display = 'inline-block';
           btn.disabled = false;
+          pluginProgress.style.display = 'none';
         }
       });
     }).catch(function (e) {
       pluginStatus.textContent = 'ERROR: ' + e;
       pluginStatus.className = 'init-value missing';
+      btn.style.display = 'inline-block';
       btn.disabled = false;
+      pluginProgress.style.display = 'none';
     });
   });
 

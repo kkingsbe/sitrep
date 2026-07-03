@@ -52,3 +52,4 @@ pub fn file_size(path: &Path) -> u64 {
 
 pub const MODEL_URL: &str = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx";
 pub const VOICES_URL: &str = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin";
+pub const PLUGIN_URL: &str = "https://pub-2ae322d834bf41d2a2206155245a687f.r2.dev/Sitrep.dll";

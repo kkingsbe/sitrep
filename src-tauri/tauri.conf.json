@@ -5,8 +5,7 @@
   "identifier": "com.sitrep.app",
     "build": {
     "frontendDist": "../src",
-    "beforeDevCommand": "",
-    "beforeBuildCommand": "powershell -ExecutionPolicy Bypass -File scripts/build-plugin.ps1"
+    "beforeDevCommand": ""
   },
   "app": {
     "windows": [
@@ -46,9 +45,6 @@
     "icon": [
       "icons/icon.ico",
       "icons/icon.png"
-    ],
-    "resources": [
-      "../plugin/Sitrep.dll"
     ],
     "copyright": "2026 Kyle K",
     "category": "Utility",

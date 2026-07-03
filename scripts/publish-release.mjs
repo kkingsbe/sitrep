@@ -76,6 +76,71 @@ async function getExistingManifest(s3, bucket) {
   }
 }
 
+function getPluginDllPath() {
+  return join(root, 'plugin', 'Sitrep.dll');
+}
+
+function buildPlugin() {
+  const scriptPath = join(root, 'scripts', 'build-plugin.ps1');
+  if (!existsSync(scriptPath)) {
+    console.error('build-plugin.ps1 not found');
+    process.exit(1);
+  }
+  console.log('Building plugin DLL...');
+  const result = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath], {
+    cwd: root,
+    stdio: 'inherit',
+  });
+  if (result.error) {
+    console.error('Plugin build error:', result.error.message);
+    process.exit(1);
+  }
+  if (result.status !== 0) {
+    console.error('Plugin build failed with status', result.status);
+    process.exit(1);
+  }
+  const dllPath = getPluginDllPath();
+  if (!existsSync(dllPath)) {
+    console.error('Plugin DLL not found after build:', dllPath);
+    process.exit(1);
+  }
+  const size = (readFileSync(dllPath).length / 1024).toFixed(1);
+  console.log(`  ✓ Plugin built (${size} KB)\n`);
+}
+
+function buildTauriApp(env) {
+  const signKey = env.TAURI_SIGNING_PRIVATE_KEY_PATH;
+  const signPass = env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD;
+
+  if (!signKey || !signPass) {
+    console.error('Set TAURI_SIGNING_PRIVATE_KEY_PATH and TAURI_SIGNING_PRIVATE_KEY_PASSWORD in .env, then set them in your terminal:');
+    console.error('  bun run tauri build');
+    process.exit(1);
+  }
+
+  if (!existsSync(signKey)) {
+    console.error(`Signing key not found at: ${signKey}`);
+    process.exit(1);
+  }
+
+  console.log('Building Tauri app...\n');
+  const privKeyContent = readFileSync(signKey, 'utf-8').trim();
+  const psCmd = `$env:TAURI_SIGNING_PRIVATE_KEY='${privKeyContent.replace(/'/g, "''")}'; $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD='${signPass.replace(/'/g, "''")}'; bun run tauri build`;
+  const result = spawnSync('powershell', ['-NoProfile', '-Command', psCmd], {
+    cwd: root,
+    stdio: 'inherit',
+  });
+
+  if (result.error) {
+    console.error('Build error:', result.error.message);
+    process.exit(1);
+  }
+  if (result.status !== 0) {
+    console.error('Build failed with status', result.status);
+    process.exit(1);
+  }
+}
+
 async function main() {
   const env = loadEnv();
   const config = loadConfig();
@@ -86,50 +151,25 @@ async function main() {
 
   const installerPath = getInstallerPath(version);
   const sigPath = getSigPath(version);
-  const signKey = env.TAURI_SIGNING_PRIVATE_KEY_PATH;
-  const signPass = env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD;
-  const needsBuild = !existsSync(installerPath) || !existsSync(sigPath);
 
-  if (needsBuild) {
-    if (!signKey || !signPass) {
-      console.error('Set TAURI_SIGNING_PRIVATE_KEY_PATH and TAURI_SIGNING_PRIVATE_KEY_PASSWORD in .env, then set them in your terminal:');
-      console.error(`  $env:TAURI_SIGNING_PRIVATE_KEY_PATH = "${signKey}"`);
-      console.error(`  $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "${signPass}"`);
-      console.error('  bun run tauri build');
-      process.exit(1);
-    }
+  // Always build plugin DLL first
+  buildPlugin();
 
-    if (!existsSync(signKey)) {
-      console.error(`Signing key not found at: ${signKey}`);
-      process.exit(1);
-    }
+  // Always build Tauri app (fresh build ensures up-to-date installer)
+  buildTauriApp(env);
 
-    console.log('Building...\n');
-    const privKeyContent = readFileSync(signKey, 'utf-8').trim();
-    const psCmd = `$env:TAURI_SIGNING_PRIVATE_KEY='${privKeyContent.replace(/'/g, "''")}'; $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD='${signPass.replace(/'/g, "''")}'; bun run tauri build`;
-    const result = spawnSync('powershell', ['-NoProfile', '-Command', psCmd], {
-      cwd: root,
-      stdio: 'inherit',
-    });
-
-    if (result.error) {
-      console.error('Build error:', result.error.message);
-      process.exit(1);
-    }
-    if (result.status !== 0) {
-      console.error('Build failed with status', result.status);
-      process.exit(1);
-    }
-
-    if (!existsSync(installerPath) || !existsSync(sigPath)) {
-      console.error('Build completed but installer or signature not found.');
-      console.error('The .env values are set but may not have been inherited. Try:');
-      console.error(`  $env:TAURI_SIGNING_PRIVATE_KEY_PATH = "${signKey}"`);
-      console.error(`  $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "${signPass}"`);
-      console.error('  bun run tauri build');
-      console.error('  bun scripts/publish-release.mjs');
-      process.exit(1);
-    }
+  const installerExists = existsSync(installerPath);
+  const sigExists = existsSync(sigPath);
+  if (!installerExists || !sigExists) {
+    console.error('Build completed but installer or signature not found.\n');
+    console.error(`  Expected installer: ${installerPath}`);
+    console.error(`  Expected signature: ${sigPath}\n`);
+    console.error('Try building manually:');
+    console.error('  $env:TAURI_SIGNING_PRIVATE_KEY_PATH = "' + env.TAURI_SIGNING_PRIVATE_KEY_PATH + '"');
+    console.error('  $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "' + env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD + '"');
+    console.error('  bun run tauri build');
+    console.error('  bun scripts/publish-release.mjs');
+    process.exit(1);
   }
 
   const s3 = new S3Client({
@@ -144,6 +184,9 @@ async function main() {
   const bucket = env.R2_BUCKET;
 
   console.log(`Publishing ${productName} v${version}...\n`);
+
+  // Upload plugin DLL
+  await uploadFile(s3, bucket, 'Sitrep.dll', getPluginDllPath());
 
   // Upload installer and signature
   await uploadFile(s3, bucket, installerName, installerPath);
@@ -172,6 +215,7 @@ async function main() {
   console.log(`\n✓ Published ${installerName}`);
   console.log(`  Manifest: ${env.R2_PUBLIC_URL}/manifest.json`);
   console.log(`  Installer URL: ${installerUrl}`);
+  console.log(`  Plugin DLL: ${env.R2_PUBLIC_URL}/Sitrep.dll`);
 }
 
 main().catch((err) => {

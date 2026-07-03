@@ -463,23 +463,27 @@ async fn install_plugin(
         config.game_path.clone().ok_or_else(|| "Game path not configured".to_string())?
     };
 
-    let resource_path = app_handle
-        .path()
-        .resource_dir()
-        .map_err(|e| format!("Failed to get resource dir: {}", e))?
-        .join("Sitrep.dll");
-
-    if !resource_path.exists() {
-        return Err("Plugin DLL not found in app resources".into());
-    }
-
     let plugins_dir = game_path.join("BepInEx").join("plugins");
     std::fs::create_dir_all(&plugins_dir)
         .map_err(|e| format!("Failed to create plugins directory: {}", e))?;
 
     let target_path = plugins_dir.join("Sitrep.dll");
-    std::fs::copy(&resource_path, &target_path)
-        .map_err(|e| format!("Failed to copy plugin DLL: {}", e))?;
+
+    let pb = download::ProgressCallback::default();
+    {
+        let ah = app_handle.clone();
+        let mut guard = pb.lock().unwrap();
+        *guard = Some(Box::new(move |downloaded, total| {
+            let _ = ah.emit(
+                "download-progress",
+                serde_json::json!({"file": "plugin", "downloaded": downloaded, "total": total}),
+            );
+        }));
+    }
+
+    download::download_file(download::PLUGIN_URL, &target_path, pb).await?;
+
+    let _ = app_handle.emit("plugin-installed", serde_json::json!({}));
 
     Ok(())
 }
