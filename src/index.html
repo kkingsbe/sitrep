@@ -15,19 +15,32 @@
     <div id="init-screen" class="init-screen">
       <div class="init-frame">
         <div class="init-emblem">
-          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-            <circle cx="16" cy="16" r="14" stroke="currentColor" stroke-width="1.5" fill="none"/>
-            <circle cx="16" cy="16" r="6" stroke="currentColor" stroke-width="1.5" fill="none"/>
-            <line x1="16" y1="2" x2="16" y2="8" stroke="currentColor" stroke-width="1.5"/>
-            <line x1="16" y1="24" x2="16" y2="30" stroke="currentColor" stroke-width="1.5"/>
-            <line x1="2" y1="16" x2="8" y2="16" stroke="currentColor" stroke-width="1.5"/>
-            <line x1="24" y1="16" x2="30" y2="16" stroke="currentColor" stroke-width="1.5"/>
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16.247 7.761a6 6 0 0 1 0 8.478" />
+            <path d="M19.075 4.933a10 10 0 0 1 0 14.134" />
+            <path d="M4.925 19.067a10 10 0 0 1 0-14.134" />
+            <path d="M7.753 16.239a6 6 0 0 1 0-8.478" />
+            <circle cx="12" cy="12" r="2" />
           </svg>
         </div>
         <div class="init-title">SITREP</div>
         <div class="init-subtitle">SYSTEM INITIALIZATION</div>
         <div class="init-divider"></div>
         <div class="init-status">
+          <div class="init-row" id="game-path-row">
+            <span class="init-label">GAME PATH</span>
+            <span id="game-path-status" class="init-value">CHECKING...</span>
+          </div>
+          <div id="game-path-config" class="init-path-config" style="display:none">
+            <button id="browse-game-path-btn" class="hud-btn init-btn">SELECT GAME DIRECTORY</button>
+          </div>
+          <div id="plugin-install-row" class="init-row" style="display:none">
+            <span class="init-label">PLUGIN</span>
+            <span id="plugin-status" class="init-value">MISSING</span>
+            <button id="install-plugin-btn" class="hud-btn install-btn">INSTALL</button>
+          </div>
+        </div>
+        <div class="init-files-status" id="init-files-status" style="display:none">
           <div class="init-row">
             <span class="init-label">MODEL FILE</span>
             <span id="model-status" class="init-value">CHECKING...</span>
@@ -64,6 +77,12 @@
         </div>
         <div class="status-right">
           <span id="queue-badge" class="queue-badge" style="display:none">Q:0</span>
+          <button id="close-btn" class="close-btn" title="Close">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
         </div>
       </div>
 
@@ -111,6 +130,18 @@
               </span>
             </label>
             <span id="radio-effect-label" class="comms-toggle-label">ON</span>
+          </div>
+          <div class="comms-row">
+            <label class="comms-label">SIGNAL</label>
+            <div class="voice-row">
+              <input type="range" id="signal-quality-slider" class="hud-slider" min="0.0" max="1.0" step="0.05" value="0.7">
+              <span id="signal-quality-value" class="comms-value">0.7</span>
+            </div>
+          </div>
+          <div class="comms-row dsp-row">
+            <label class="comms-label">DSP</label>
+            <input type="range" id="dsp-depth-slider" class="hud-slider" min="0.0" max="1.0" step="0.05" value="1.0">
+            <span id="dsp-depth-value" class="comms-value">100%</span>
           </div>
           <div class="comms-row blacklist-row">
             <label class="comms-label">BLACKLIST</label>

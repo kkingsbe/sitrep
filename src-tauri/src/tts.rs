@@ -12,34 +12,146 @@ pub struct VoiceInfo {
 
 fn voice_metadata() -> Vec<VoiceInfo> {
     vec![
-        VoiceInfo { id: "af_heart".into(),   name: "Heart".into(),   gender: "F".into() },
-        VoiceInfo { id: "af_alloy".into(),   name: "Alloy".into(),   gender: "F".into() },
-        VoiceInfo { id: "af_aoede".into(),   name: "Aoede".into(),   gender: "F".into() },
-        VoiceInfo { id: "af_bella".into(),   name: "Bella".into(),   gender: "F".into() },
-        VoiceInfo { id: "af_jessica".into(), name: "Jessica".into(), gender: "F".into() },
-        VoiceInfo { id: "af_kore".into(),   name: "Kore".into(),   gender: "F".into() },
-        VoiceInfo { id: "af_nicole".into(),  name: "Nicole".into(),  gender: "F".into() },
-        VoiceInfo { id: "af_nova".into(),    name: "Nova".into(),    gender: "F".into() },
-        VoiceInfo { id: "af_river".into(),   name: "River".into(),   gender: "F".into() },
-        VoiceInfo { id: "af_sarah".into(),   name: "Sarah".into(),   gender: "F".into() },
-        VoiceInfo { id: "af_sky".into(),     name: "Sky".into(),     gender: "F".into() },
-        VoiceInfo { id: "am_adam".into(),    name: "Adam".into(),    gender: "M".into() },
-        VoiceInfo { id: "am_echo".into(),    name: "Echo".into(),    gender: "M".into() },
-        VoiceInfo { id: "am_eric".into(),    name: "Eric".into(),    gender: "M".into() },
-        VoiceInfo { id: "am_fenrir".into(),  name: "Fenrir".into(),  gender: "M".into() },
-        VoiceInfo { id: "am_liam".into(),    name: "Liam".into(),    gender: "M".into() },
-        VoiceInfo { id: "am_michael".into(), name: "Michael".into(), gender: "M".into() },
-        VoiceInfo { id: "am_onyx".into(),    name: "Onyx".into(),    gender: "M".into() },
-        VoiceInfo { id: "am_puck".into(),    name: "Puck".into(),    gender: "M".into() },
-        VoiceInfo { id: "am_santa".into(),   name: "Santa".into(),   gender: "M".into() },
-        VoiceInfo { id: "bf_emma".into(),    name: "Emma".into(),    gender: "F".into() },
-        VoiceInfo { id: "bf_isabella".into(),name: "Isabella".into(),gender: "F".into() },
-        VoiceInfo { id: "bf_alice".into(),   name: "Alice".into(),   gender: "F".into() },
-        VoiceInfo { id: "bf_lily".into(),    name: "Lily".into(),    gender: "F".into() },
-        VoiceInfo { id: "bm_george".into(),  name: "George".into(),  gender: "M".into() },
-        VoiceInfo { id: "bm_lewis".into(),   name: "Lewis".into(),   gender: "M".into() },
-        VoiceInfo { id: "bm_daniel".into(),  name: "Daniel".into(),  gender: "M".into() },
-        VoiceInfo { id: "bm_fable".into(),   name: "Fable".into(),   gender: "M".into() },
+        VoiceInfo {
+            id: "af_heart".into(),
+            name: "Heart".into(),
+            gender: "F".into(),
+        },
+        VoiceInfo {
+            id: "af_alloy".into(),
+            name: "Alloy".into(),
+            gender: "F".into(),
+        },
+        VoiceInfo {
+            id: "af_aoede".into(),
+            name: "Aoede".into(),
+            gender: "F".into(),
+        },
+        VoiceInfo {
+            id: "af_bella".into(),
+            name: "Bella".into(),
+            gender: "F".into(),
+        },
+        VoiceInfo {
+            id: "af_jessica".into(),
+            name: "Jessica".into(),
+            gender: "F".into(),
+        },
+        VoiceInfo {
+            id: "af_kore".into(),
+            name: "Kore".into(),
+            gender: "F".into(),
+        },
+        VoiceInfo {
+            id: "af_nicole".into(),
+            name: "Nicole".into(),
+            gender: "F".into(),
+        },
+        VoiceInfo {
+            id: "af_nova".into(),
+            name: "Nova".into(),
+            gender: "F".into(),
+        },
+        VoiceInfo {
+            id: "af_river".into(),
+            name: "River".into(),
+            gender: "F".into(),
+        },
+        VoiceInfo {
+            id: "af_sarah".into(),
+            name: "Sarah".into(),
+            gender: "F".into(),
+        },
+        VoiceInfo {
+            id: "af_sky".into(),
+            name: "Sky".into(),
+            gender: "F".into(),
+        },
+        VoiceInfo {
+            id: "am_adam".into(),
+            name: "Adam".into(),
+            gender: "M".into(),
+        },
+        VoiceInfo {
+            id: "am_echo".into(),
+            name: "Echo".into(),
+            gender: "M".into(),
+        },
+        VoiceInfo {
+            id: "am_eric".into(),
+            name: "Eric".into(),
+            gender: "M".into(),
+        },
+        VoiceInfo {
+            id: "am_fenrir".into(),
+            name: "Fenrir".into(),
+            gender: "M".into(),
+        },
+        VoiceInfo {
+            id: "am_liam".into(),
+            name: "Liam".into(),
+            gender: "M".into(),
+        },
+        VoiceInfo {
+            id: "am_michael".into(),
+            name: "Michael".into(),
+            gender: "M".into(),
+        },
+        VoiceInfo {
+            id: "am_onyx".into(),
+            name: "Onyx".into(),
+            gender: "M".into(),
+        },
+        VoiceInfo {
+            id: "am_puck".into(),
+            name: "Puck".into(),
+            gender: "M".into(),
+        },
+        VoiceInfo {
+            id: "am_santa".into(),
+            name: "Santa".into(),
+            gender: "M".into(),
+        },
+        VoiceInfo {
+            id: "bf_emma".into(),
+            name: "Emma".into(),
+            gender: "F".into(),
+        },
+        VoiceInfo {
+            id: "bf_isabella".into(),
+            name: "Isabella".into(),
+            gender: "F".into(),
+        },
+        VoiceInfo {
+            id: "bf_alice".into(),
+            name: "Alice".into(),
+            gender: "F".into(),
+        },
+        VoiceInfo {
+            id: "bf_lily".into(),
+            name: "Lily".into(),
+            gender: "F".into(),
+        },
+        VoiceInfo {
+            id: "bm_george".into(),
+            name: "George".into(),
+            gender: "M".into(),
+        },
+        VoiceInfo {
+            id: "bm_lewis".into(),
+            name: "Lewis".into(),
+            gender: "M".into(),
+        },
+        VoiceInfo {
+            id: "bm_daniel".into(),
+            name: "Daniel".into(),
+            gender: "M".into(),
+        },
+        VoiceInfo {
+            id: "bm_fable".into(),
+            name: "Fable".into(),
+            gender: "M".into(),
+        },
     ]
 }
 
@@ -72,9 +184,9 @@ impl TtsEngine {
             None => vec![],
         };
         let all = voice_metadata();
-        ids.into_iter().filter_map(|id| {
-            all.iter().find(|v| v.id == id).cloned()
-        }).collect()
+        ids.into_iter()
+            .filter_map(|id| all.iter().find(|v| v.id == id).cloned())
+            .collect()
     }
 
     pub async fn synthesize(

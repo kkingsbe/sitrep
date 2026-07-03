@@ -11,10 +11,74 @@ var selectedOverrideVoice = null;
 var ctxMenuOpen = false;
 
 function init() {
-  checkFiles();
+  checkGamePath();
   setupEventListeners();
   loadSettings();
   invoke('start_pipe').catch(function () {});
+}
+
+function checkGamePath() {
+  var statusEl = document.getElementById('game-path-status');
+
+  invoke('get_game_path').then(function (path) {
+    if (path) {
+      statusEl.textContent = path;
+      statusEl.className = 'init-value ok';
+      checkPluginInstalled();
+    } else {
+      statusEl.textContent = 'DETECTING...';
+      statusEl.className = 'init-value';
+      invoke('detect_game_path').then(function (detected) {
+        if (detected) {
+          statusEl.textContent = detected;
+          statusEl.className = 'init-value ok';
+          invoke('set_game_path', { path: detected }).then(function () {
+            checkPluginInstalled();
+          });
+        } else {
+          statusEl.textContent = 'NOT CONFIGURED';
+          statusEl.className = 'init-value missing';
+          showGamePathConfig();
+        }
+      });
+    }
+  }).catch(function (e) {
+    var err = document.getElementById('error-display');
+    if (err) { err.style.display = 'block'; err.textContent += 'checkGamePath error: ' + e + '\n'; }
+  });
+}
+
+function showGamePathConfig() {
+  document.getElementById('game-path-config').style.display = 'flex';
+}
+
+function checkPluginInstalled() {
+  var pluginRow = document.getElementById('plugin-install-row');
+  var pluginStatus = document.getElementById('plugin-status');
+  var installBtn = document.getElementById('install-plugin-btn');
+
+  pluginRow.style.display = 'flex';
+
+  invoke('check_plugin_installed').then(function (installed) {
+    if (installed) {
+      pluginStatus.textContent = 'INSTALLED';
+      pluginStatus.className = 'init-value ok';
+      installBtn.style.display = 'none';
+      proceedAfterPlugin();
+    } else {
+      pluginStatus.textContent = 'MISSING';
+      pluginStatus.className = 'init-value missing';
+      installBtn.style.display = 'inline-block';
+    }
+  }).catch(function (e) {
+    var err = document.getElementById('error-display');
+    if (err) { err.style.display = 'block'; err.textContent += 'checkPluginInstalled error: ' + e + '\n'; }
+  });
+}
+
+function proceedAfterPlugin() {
+  document.getElementById('init-files-status').style.display = 'flex';
+  checkFiles();
 }
 
 function checkFiles() {
@@ -156,6 +220,18 @@ function rebuildVoiceDropdown() {
     badge.textContent = v.gender;
     item.appendChild(badge);
 
+    var playBtn = document.createElement('span');
+    playBtn.className = 'voice-item-play';
+    playBtn.textContent = '\u25B6';
+    playBtn.title = 'Preview voice';
+    (function (voiceId) {
+      playBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        invoke('preview_voice', { voice: voiceId });
+      });
+    })(v.id);
+    item.appendChild(playBtn);
+
     if (isFav) {
       var star = document.createElement('span');
       star.className = 'voice-item-star';
@@ -269,6 +345,26 @@ function setupEventListeners() {
     invoke('set_ui_scale', { scale: val });
   });
 
+  document.getElementById('radio-effect-toggle').addEventListener('change', function (e) {
+    var enabled = e.target.checked;
+    document.getElementById('radio-effect-label').textContent = enabled ? 'ON' : 'OFF';
+    invoke('set_radio_effect', { enabled: enabled });
+  });
+
+  var sigSlider = document.getElementById('signal-quality-slider');
+  sigSlider.addEventListener('input', function (e) {
+    var val = parseFloat(e.target.value);
+    document.getElementById('signal-quality-value').textContent = val.toFixed(2);
+    invoke('set_signal_quality', { quality: val });
+  });
+
+  var dspSlider = document.getElementById('dsp-depth-slider');
+  dspSlider.addEventListener('input', function (e) {
+    var val = parseFloat(e.target.value);
+    document.getElementById('dsp-depth-value').textContent = Math.round(val * 100) + '%';
+    invoke('set_dsp_depth', { depth: val });
+  });
+
   document.getElementById('test-btn').addEventListener('click', function () {
     var input = document.getElementById('test-input');
     var text = input.value.trim();
@@ -310,6 +406,10 @@ function setupEventListeners() {
     var pct = p.total > 0 ? Math.round((p.downloaded / p.total) * 100) : 0;
     progressFill.style.setProperty('--progress', pct + '%');
     progressText.textContent = pct + '% ' + p.file;
+  });
+
+  document.getElementById('close-btn').addEventListener('click', function () {
+    invoke('close_app');
   });
 
   document.getElementById('log').addEventListener('contextmenu', function (e) {
@@ -408,6 +508,64 @@ function setupEventListeners() {
     invoke('remove_player_voice_override', { player: player }).then(function () {
       updateVoiceOverrideState();
       closeVoiceOverrideModal();
+    });
+  });
+
+  document.getElementById('browse-game-path-btn').addEventListener('click', function () {
+    var statusEl = document.getElementById('game-path-status');
+    statusEl.textContent = 'PICKING...';
+    statusEl.className = 'init-value';
+    invoke('plugin:dialog|open', {
+      options: {
+        directory: true,
+        title: 'Select Nuclear Option Installation Directory',
+        multiple: false
+      }
+    }).then(function (result) {
+      if (!result) {
+        statusEl.textContent = 'NOT CONFIGURED';
+        statusEl.className = 'init-value missing';
+        return;
+      }
+      var path = Array.isArray(result) ? result[0] : result;
+      invoke('set_game_path', { path: path }).then(function () {
+        statusEl.textContent = path;
+        statusEl.className = 'init-value ok';
+        document.getElementById('game-path-config').style.display = 'none';
+        checkPluginInstalled();
+      }).catch(function (e) {
+        statusEl.textContent = 'ERROR: ' + e;
+        statusEl.className = 'init-value missing';
+      });
+    }).catch(function (e) {
+      statusEl.textContent = 'ERROR: ' + e;
+      statusEl.className = 'init-value missing';
+    });
+  });
+
+  document.getElementById('install-plugin-btn').addEventListener('click', function () {
+    var btn = document.getElementById('install-plugin-btn');
+    var pluginStatus = document.getElementById('plugin-status');
+    btn.disabled = true;
+    pluginStatus.textContent = 'INSTALLING...';
+    pluginStatus.className = 'init-value';
+    invoke('install_plugin').then(function () {
+      invoke('check_plugin_installed').then(function (installed) {
+        if (installed) {
+          pluginStatus.textContent = 'INSTALLED';
+          pluginStatus.className = 'init-value ok';
+          btn.style.display = 'none';
+          proceedAfterPlugin();
+        } else {
+          pluginStatus.textContent = 'FAILED';
+          pluginStatus.className = 'init-value missing';
+          btn.disabled = false;
+        }
+      });
+    }).catch(function (e) {
+      pluginStatus.textContent = 'ERROR: ' + e;
+      pluginStatus.className = 'init-value missing';
+      btn.disabled = false;
     });
   });
 
@@ -534,6 +692,18 @@ function rebuildOverrideVoiceList(selectedId) {
     badge.className = 'voice-item-badge' + (v.gender === 'F' ? ' female' : ' male');
     badge.textContent = v.gender;
     item.appendChild(badge);
+
+    var playBtn = document.createElement('span');
+    playBtn.className = 'voice-item-play';
+    playBtn.textContent = '\u25B6';
+    playBtn.title = 'Preview voice';
+    (function (voiceId) {
+      playBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        invoke('preview_voice', { voice: voiceId });
+      });
+    })(v.id);
+    item.appendChild(playBtn);
 
     (function (voice) {
       item.addEventListener('click', function () {
@@ -672,6 +842,18 @@ function loadSettings() {
     document.getElementById('zoom-slider').value = scale;
     document.getElementById('zoom-value').textContent = scale.toFixed(1) + 'x';
     document.getElementById('app').style.zoom = scale;
+  });
+  invoke('get_signal_quality').then(function (quality) {
+    document.getElementById('signal-quality-slider').value = quality;
+    document.getElementById('signal-quality-value').textContent = quality.toFixed(2);
+  });
+  invoke('get_radio_effect').then(function (enabled) {
+    document.getElementById('radio-effect-toggle').checked = enabled;
+    document.getElementById('radio-effect-label').textContent = enabled ? 'ON' : 'OFF';
+  });
+  invoke('get_dsp_depth').then(function (depth) {
+    document.getElementById('dsp-depth-slider').value = depth;
+    document.getElementById('dsp-depth-value').textContent = Math.round(depth * 100) + '%';
   });
 }
 

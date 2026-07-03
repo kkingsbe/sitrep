@@ -19,11 +19,39 @@ pub struct AppConfig {
     pub blacklisted_players: Vec<String>,
     #[serde(default)]
     pub player_voice_overrides: HashMap<String, String>,
+    #[serde(default = "default_signal_quality")]
+    pub signal_quality: f32,
+    #[serde(default)]
+    pub player_dsp_overrides: HashMap<String, PlayerDspConfig>,
+    #[serde(default = "default_dsp_depth")]
+    pub dsp_depth: f32,
+    #[serde(default)]
+    pub game_path: Option<PathBuf>,
 }
 
-fn default_true() -> bool { true }
+fn default_true() -> bool {
+    true
+}
 
-fn default_ui_scale() -> f32 { 1.0 }
+fn default_ui_scale() -> f32 {
+    1.0
+}
+
+fn default_signal_quality() -> f32 {
+    0.7
+}
+
+fn default_dsp_depth() -> f32 {
+    1.0
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlayerDspConfig {
+    pub filter_offset: Option<f32>,
+    pub noise_floor_offset: Option<f32>,
+    pub hum_offset: Option<f32>,
+    pub drive_offset: Option<f32>,
+}
 
 impl Default for AppConfig {
     fn default() -> Self {
@@ -39,6 +67,10 @@ impl Default for AppConfig {
             ui_scale: 1.0,
             blacklisted_players: vec![],
             player_voice_overrides: HashMap::new(),
+            signal_quality: 0.7,
+            player_dsp_overrides: HashMap::new(),
+            dsp_depth: 1.0,
+            game_path: None,
         }
     }
 }

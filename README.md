@@ -14,6 +14,34 @@ A Chat TTS companion app for **Nuclear Option**. Intercepts in-game chat via a B
 - [Bun](https://bun.sh) (for Tauri CLI)
 - [.NET Framework 4.8 SDK](https://dotnet.microsoft.com/en-us/download/dotnet-framework/net48) (for plugin compilation)
 
+## Distribution
+
+SITREP is distributed as a Windows NSIS installer via **Cloudflare R2**, with built-in auto-updates via `tauri-plugin-updater`.
+
+### Installer Build
+
+```powershell
+$env:TAURI_SIGNING_PRIVATE_KEY_PATH = "$HOME\.tauri\sitrep.key"
+$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "your-key-password"
+bun run tauri build
+```
+
+Output: `src-tauri/target/release/bundle/nsis/SITREP_<version>_x64-setup.exe`
+
+### Publishing a Release
+
+1. Bump `version` in `src-tauri/tauri.conf.json`
+2. Run the signed build above
+3. Run the publish script:
+   ```powershell
+   bun scripts/publish-release.mjs
+   ```
+4. Users auto-update on next launch via the built-in update dialog
+
+### Code Signing
+
+Without a code signing certificate, Windows SmartScreen will warn users. To sign, set `TAURI_WINDOWS_SIGNING_CERTIFICATE` or configure `bundle.windows.certificateThumbprint` in `tauri.conf.json`.
+
 ## Getting Started
 
 ### 1. Build & Install the Plugin

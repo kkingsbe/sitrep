@@ -4,9 +4,14 @@ use std::sync::Mutex;
 
 pub type ProgressCallback = Arc<Mutex<Option<Box<dyn Fn(u64, u64) + Send>>>>;
 
-pub async fn download_file(url: &str, dest: &Path, on_progress: ProgressCallback) -> Result<(), String> {
+pub async fn download_file(
+    url: &str,
+    dest: &Path,
+    on_progress: ProgressCallback,
+) -> Result<(), String> {
     if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("Failed to create directory: {}", e))?;
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create directory: {}", e))?;
     }
 
     let response = reqwest::get(url)

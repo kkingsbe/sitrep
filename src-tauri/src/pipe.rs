@@ -13,6 +13,8 @@ pub struct PipeMessage {
     pub message: String,
     #[serde(rename = "r")]
     pub run_tts: bool,
+    #[serde(rename = "d", default)]
+    pub distance: Option<f32>,
 }
 
 pub struct PipeClient {
@@ -26,11 +28,7 @@ impl PipeClient {
         }
     }
 
-    pub fn start(
-        &self,
-        msg_tx: mpsc::Sender<PipeMessage>,
-        status_tx: mpsc::Sender<bool>,
-    ) {
+    pub fn start(&self, msg_tx: mpsc::Sender<PipeMessage>, status_tx: mpsc::Sender<bool>) {
         self.cancel_flag.store(false, Ordering::Relaxed);
         let cancel = self.cancel_flag.clone();
 
@@ -69,7 +67,7 @@ fn pipe_reader_loop(
                 eprintln!("[pipe] connect failed, will retry");
                 let _ = status_tx.send(false);
                 continue;
-            },
+            }
         };
 
         eprintln!("[pipe] status send: true (connected)");
@@ -80,25 +78,23 @@ fn pipe_reader_loop(
 
         loop {
             if cancel.load(Ordering::Relaxed) {
-                unsafe { close_handle(handle); }
+                unsafe {
+                    close_handle(handle);
+                }
                 let _ = status_tx.send(false);
                 return;
             }
 
             let mut bytes_read: u32 = 0;
-            let ok = unsafe {
-                read_file(
-                    handle,
-                    buf.as_mut_ptr(),
-                    buf.len() as u32,
-                    &mut bytes_read,
-                )
-            };
+            let ok =
+                unsafe { read_file(handle, buf.as_mut_ptr(), buf.len() as u32, &mut bytes_read) };
 
             if ok == 0 {
                 let err = unsafe { GetLastError() };
                 eprintln!("[pipe] ReadFile failed: err={} bytes={}", err, bytes_read);
-                unsafe { close_handle(handle); }
+                unsafe {
+                    close_handle(handle);
+                }
                 eprintln!("[pipe] status send: false (read failed)");
                 let _ = status_tx.send(false);
                 break;
@@ -106,14 +102,20 @@ fn pipe_reader_loop(
 
             if bytes_read == 0 {
                 eprintln!("[pipe] ReadFile returned 0 bytes (pipe closed by server)");
-                unsafe { close_handle(handle); }
+                unsafe {
+                    close_handle(handle);
+                }
                 eprintln!("[pipe] status send: false (server closed)");
                 let _ = status_tx.send(false);
                 break;
             }
 
             let chunk = &buf[..bytes_read as usize];
-            eprintln!("[pipe] ReadFile: {} bytes: {:?}", bytes_read, String::from_utf8_lossy(chunk));
+            eprintln!(
+                "[pipe] ReadFile: {} bytes: {:?}",
+                bytes_read,
+                String::from_utf8_lossy(chunk)
+            );
 
             partial.push_str(&String::from_utf8_lossy(chunk));
 
@@ -126,7 +128,10 @@ fn pipe_reader_loop(
                             eprintln!("[pipe] parsed line: {}", line);
                             match serde_json::from_str::<PipeMessage>(&line) {
                                 Ok(msg) => {
-                                    eprintln!("[pipe] sending msg: t={} p={} m={} r={}", msg.msg_type, msg.player, msg.message, msg.run_tts);
+                                    eprintln!(
+                                        "[pipe] sending msg: t={} p={} m={} r={}",
+                                        msg.msg_type, msg.player, msg.message, msg.run_tts
+                                    );
                                     let _ = msg_tx.send(msg);
                                 }
                                 Err(e) => {
@@ -216,15 +221,18 @@ unsafe fn create_file_w(
     flags: u32,
     template_file: *mut std::ffi::c_void,
 ) -> WinHandle {
-    CreateFileW(name, access, share, security, creation, flags, template_file)
+    CreateFileW(
+        name,
+        access,
+        share,
+        security,
+        creation,
+        flags,
+        template_file,
+    )
 }
 
-unsafe fn read_file(
-    handle: WinHandle,
-    buf: *mut u8,
-    size: u32,
-    bytes_read: *mut u32,
-) -> i32 {
+unsafe fn read_file(handle: WinHandle, buf: *mut u8, size: u32, bytes_read: *mut u32) -> i32 {
     ReadFile(handle, buf, size, bytes_read, std::ptr::null_mut())
 }
 

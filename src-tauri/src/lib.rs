@@ -1,5 +1,6 @@
 use rodio::Sink;
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::sync::RwLock;
@@ -14,6 +15,7 @@ mod tts;
 
 use audio::AudioPlayer;
 use config::AppConfig;
+use config::PlayerDspConfig;
 
 struct AppState {
     config: RwLock<AppConfig>,
@@ -106,19 +108,67 @@ async fn test_voice(
         let config = state.config.read().unwrap();
         config.selected_voice.clone()
     };
-    let (speed, volume, radio_effect) = {
+    let (speed, volume, radio_effect, signal_quality, dsp_depth) = {
         let config = state.config.read().unwrap();
-        (config.speed, config.volume, config.radio_effect)
+        (
+            config.speed,
+            config.volume,
+            config.radio_effect,
+            config.signal_quality,
+            config.dsp_depth,
+        )
     };
 
     let samples = state.tts.synthesize(&text, &voice, speed).await?;
     let audio = state.audio.lock().unwrap();
     if radio_effect {
-        audio.play_with_radio(samples, 24000, volume, 200);
+        audio.play_with_radio(
+            samples,
+            24000,
+            volume,
+            200,
+            signal_quality,
+            "",
+            None,
+            dsp_depth,
+        );
     } else {
         audio.play_samples(samples, 24000, volume);
     }
     let _ = app_handle.emit("speaking", serde_json::json!({"text": text}));
+    Ok(())
+}
+
+#[tauri::command]
+async fn preview_voice(state: tauri::State<'_, AppState>, voice: String) -> Result<(), String> {
+    const PREVIEW_TEXT: &str = "This is a radio check. All stations, sound off.";
+    let (speed, volume, radio_effect, signal_quality, dsp_depth) = {
+        let config = state.config.read().unwrap();
+        (
+            config.speed,
+            config.volume,
+            config.radio_effect,
+            config.signal_quality,
+            config.dsp_depth,
+        )
+    };
+
+    let samples = state.tts.synthesize(PREVIEW_TEXT, &voice, speed).await?;
+    let audio = state.audio.lock().unwrap();
+    if radio_effect {
+        audio.play_with_radio(
+            samples,
+            24000,
+            volume,
+            200,
+            signal_quality,
+            "",
+            None,
+            dsp_depth,
+        );
+    } else {
+        audio.play_samples(samples, 24000, volume);
+    }
     Ok(())
 }
 
@@ -231,6 +281,12 @@ async fn get_queue_depth(state: tauri::State<'_, AppState>) -> Result<usize, Str
 }
 
 #[tauri::command]
+fn close_app(app: tauri::AppHandle) -> Result<(), String> {
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
 async fn get_favorite_voices(state: tauri::State<'_, AppState>) -> Result<Vec<String>, String> {
     let config = state.config.read().unwrap();
     Ok(config.favorite_voices.clone())
@@ -307,13 +363,198 @@ async fn remove_player_voice_override(
     Ok(())
 }
 
+#[tauri::command]
+async fn get_signal_quality(state: tauri::State<'_, AppState>) -> Result<f32, String> {
+    let config = state.config.read().unwrap();
+    Ok(config.signal_quality)
+}
+
+#[tauri::command]
+async fn set_signal_quality(state: tauri::State<'_, AppState>, quality: f32) -> Result<(), String> {
+    let mut config = state.config.write().unwrap();
+    config.signal_quality = quality.clamp(0.0, 1.0);
+    config.save();
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_dsp_depth(state: tauri::State<'_, AppState>) -> Result<f32, String> {
+    let config = state.config.read().unwrap();
+    Ok(config.dsp_depth)
+}
+
+#[tauri::command]
+async fn set_dsp_depth(state: tauri::State<'_, AppState>, depth: f32) -> Result<(), String> {
+    let mut config = state.config.write().unwrap();
+    config.dsp_depth = depth.clamp(0.0, 1.0);
+    config.save();
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_player_dsp_overrides(
+    state: tauri::State<'_, AppState>,
+) -> Result<std::collections::HashMap<String, PlayerDspConfig>, String> {
+    let config = state.config.read().unwrap();
+    Ok(config.player_dsp_overrides.clone())
+}
+
+#[tauri::command]
+async fn set_player_dsp_override(
+    state: tauri::State<'_, AppState>,
+    player: String,
+    overrides: PlayerDspConfig,
+) -> Result<(), String> {
+    let mut config = state.config.write().unwrap();
+    config.player_dsp_overrides.insert(player, overrides);
+    config.save();
+    Ok(())
+}
+
+#[tauri::command]
+async fn remove_player_dsp_override(
+    state: tauri::State<'_, AppState>,
+    player: String,
+) -> Result<(), String> {
+    let mut config = state.config.write().unwrap();
+    config.player_dsp_overrides.remove(&player);
+    config.save();
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_game_path(state: tauri::State<'_, AppState>) -> Result<Option<String>, String> {
+    let config = state.config.read().unwrap();
+    Ok(config.game_path.as_ref().map(|p| p.to_string_lossy().to_string()))
+}
+
+#[tauri::command]
+async fn set_game_path(state: tauri::State<'_, AppState>, path: String) -> Result<(), String> {
+    let path = PathBuf::from(&path);
+    let exe_path = path.join("NuclearOption.exe");
+    if !exe_path.exists() {
+        return Err("Game not found at this path — no NuclearOption.exe".into());
+    }
+    let mut config = state.config.write().unwrap();
+    config.game_path = Some(path);
+    config.save();
+    Ok(())
+}
+
+#[tauri::command]
+async fn check_plugin_installed(state: tauri::State<'_, AppState>) -> Result<bool, String> {
+    let config = state.config.read().unwrap();
+    match &config.game_path {
+        Some(path) => {
+            let dll_path = path.join("BepInEx").join("plugins").join("Sitrep.dll");
+            Ok(dll_path.exists())
+        }
+        None => Ok(false),
+    }
+}
+
+#[tauri::command]
+async fn install_plugin(
+    app_handle: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    let game_path = {
+        let config = state.config.read().unwrap();
+        config.game_path.clone().ok_or_else(|| "Game path not configured".to_string())?
+    };
+
+    let resource_path = app_handle
+        .path()
+        .resource_dir()
+        .map_err(|e| format!("Failed to get resource dir: {}", e))?
+        .join("Sitrep.dll");
+
+    if !resource_path.exists() {
+        return Err("Plugin DLL not found in app resources".into());
+    }
+
+    let plugins_dir = game_path.join("BepInEx").join("plugins");
+    std::fs::create_dir_all(&plugins_dir)
+        .map_err(|e| format!("Failed to create plugins directory: {}", e))?;
+
+    let target_path = plugins_dir.join("Sitrep.dll");
+    std::fs::copy(&resource_path, &target_path)
+        .map_err(|e| format!("Failed to copy plugin DLL: {}", e))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+async fn detect_game_path() -> Result<Option<String>, String> {
+    Ok(detect_steam_game_path())
+}
+
+fn detect_steam_game_path() -> Option<String> {
+    // Try reading Steam path from registry
+    let steam_path = read_registry(
+        r"SOFTWARE\Valve\Steam",
+        "SteamPath",
+    )?;
+
+    // Check default library
+    let candidates = vec![
+        PathBuf::from(&steam_path).join("steamapps").join("common").join("Nuclear Option"),
+        PathBuf::from("C:\\Program Files (x86)\\Steam").join("steamapps").join("common").join("Nuclear Option"),
+    ];
+
+    for candidate in candidates {
+        if candidate.join("NuclearOption.exe").exists() {
+            return Some(candidate.to_string_lossy().to_string());
+        }
+    }
+
+    None
+}
+
+fn read_registry(key: &str, value: &str) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let output = std::process::Command::new("reg")
+        .arg("query")
+        .arg(format!("HKCU\\{}", key))
+        .arg("/v")
+        .arg(value)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+
+    if !output.status.success() {
+        return None;
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    // Parse: "    SteamPath    REG_SZ    C:\Program Files (x86)\Steam"
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with(value) {
+            for marker in &["REG_SZ", "REG_EXPAND_SZ", "REG_DWORD"] {
+                if let Some(pos) = trimmed.find(marker) {
+                    let data = trimmed[pos + marker.len()..].trim();
+                    if !data.is_empty() {
+                        return Some(data.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    None
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let config = AppConfig::load();
     let model_path = config.model_path.to_string_lossy().to_string();
     let voices_path = config.voices_path.to_string_lossy().to_string();
 
-    let (stream, stream_handle) = rodio::OutputStream::try_default().expect("Failed to open audio output");
+    let (stream, stream_handle) =
+        rodio::OutputStream::try_default().expect("Failed to open audio output");
     let sink = Sink::try_new(&stream_handle).expect("Failed to create audio sink");
     Box::leak(Box::new(stream));
 
@@ -332,7 +573,9 @@ pub fn run() {
     };
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             app.manage(AppState {
                 config: RwLock::new(config),
@@ -364,6 +607,7 @@ pub fn run() {
             start_pipe,
             stop_pipe,
             test_voice,
+            preview_voice,
             get_config,
             check_files,
             trigger_download,
@@ -379,6 +623,19 @@ pub fn run() {
             get_player_voice_overrides,
             set_player_voice_override,
             remove_player_voice_override,
+            get_signal_quality,
+            set_signal_quality,
+            get_dsp_depth,
+            set_dsp_depth,
+            get_player_dsp_overrides,
+            set_player_dsp_override,
+            remove_player_dsp_override,
+            close_app,
+            get_game_path,
+            set_game_path,
+            check_plugin_installed,
+            install_plugin,
+            detect_game_path,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -399,29 +656,42 @@ fn process_background(
         }
 
         while let Ok(msg) = msg_rx.try_recv() {
-            eprintln!("[bg] chat-message: t={} p={} m={} r={}", msg.msg_type, msg.player, msg.message, msg.run_tts);
+            eprintln!(
+                "[bg] chat-message: t={} p={} m={} r={}",
+                msg.msg_type, msg.player, msg.message, msg.run_tts
+            );
             let voice = {
                 let state = app_handle.state::<AppState>();
                 let config = state.config.read().unwrap();
-                config.player_voice_overrides
+                config
+                    .player_voice_overrides
                     .get(&msg.player)
                     .cloned()
                     .unwrap_or_else(|| config.selected_voice.clone())
             };
-            let _ = app_handle.emit("chat-message", serde_json::json!({
-                "msg_type": msg.msg_type,
-                "player": msg.player,
-                "message": msg.message,
-                "voice": voice,
-            }));
+            let _ = app_handle.emit(
+                "chat-message",
+                serde_json::json!({
+                    "msg_type": msg.msg_type,
+                    "player": msg.player,
+                    "message": msg.message,
+                    "voice": voice,
+                }),
+            );
             msg_queue.push_back(msg);
-            let _ = app_handle.emit("queue-update", serde_json::json!({"depth": msg_queue.len()}));
+            let _ = app_handle.emit(
+                "queue-update",
+                serde_json::json!({"depth": msg_queue.len()}),
+            );
         }
 
         if !synthesizing {
             if let Some(msg) = msg_queue.pop_front() {
                 synthesizing = true;
-                let _ = app_handle.emit("queue-update", serde_json::json!({"depth": msg_queue.len()}));
+                let _ = app_handle.emit(
+                    "queue-update",
+                    serde_json::json!({"depth": msg_queue.len()}),
+                );
 
                 if msg.player.is_empty() {
                     eprintln!("[bg] empty player, skipping tts");
@@ -448,25 +718,47 @@ fn process_background(
                     continue;
                 }
 
-                let (voice, speed, volume, radio_effect) = {
+                let (voice, speed, volume, radio_effect, signal_quality, player_dsp, dsp_depth) = {
                     let config = state.config.read().unwrap();
-                    let voice = config.player_voice_overrides
+                    let voice = config
+                        .player_voice_overrides
                         .get(&msg.player)
                         .cloned()
                         .unwrap_or_else(|| config.selected_voice.clone());
-                    (voice, config.speed, config.volume, config.radio_effect)
+                    let dsp = config.player_dsp_overrides.get(&msg.player).cloned();
+                    (
+                        voice,
+                        config.speed,
+                        config.volume,
+                        config.radio_effect,
+                        config.signal_quality,
+                        dsp,
+                        config.dsp_depth,
+                    )
                 };
 
                 let text = msg.message.clone();
 
-                eprintln!("[bg] synthesizing tts: voice={} speed={} text={}", voice, speed, text);
+                eprintln!(
+                    "[bg] synthesizing tts: voice={} speed={} text={}",
+                    voice, speed, text
+                );
                 let rt = tokio::runtime::Runtime::new().unwrap();
                 match rt.block_on(state.tts.synthesize(&text, &voice, speed)) {
                     Ok(samples) => {
                         eprintln!("[bg] tts ok: {} samples", samples.len());
                         let audio = state.audio.lock().unwrap();
                         if radio_effect {
-                            audio.play_with_radio(samples, 24000, volume, 200);
+                            audio.play_with_radio(
+                                samples,
+                                24000,
+                                volume,
+                                200,
+                                signal_quality,
+                                &msg.player,
+                                player_dsp.as_ref(),
+                                dsp_depth,
+                            );
                         } else {
                             audio.play_samples(samples, 24000, volume);
                         }
@@ -485,23 +777,33 @@ fn process_background(
         if msg_queue.is_empty() && !synthesizing {
             match msg_rx.recv_timeout(std::time::Duration::from_millis(200)) {
                 Ok(msg) => {
-                    eprintln!("[bg] chat-message: t={} p={} m={} r={}", msg.msg_type, msg.player, msg.message, msg.run_tts);
+                    eprintln!(
+                        "[bg] chat-message: t={} p={} m={} r={}",
+                        msg.msg_type, msg.player, msg.message, msg.run_tts
+                    );
                     let voice = {
                         let state = app_handle.state::<AppState>();
                         let config = state.config.read().unwrap();
-                        config.player_voice_overrides
+                        config
+                            .player_voice_overrides
                             .get(&msg.player)
                             .cloned()
                             .unwrap_or_else(|| config.selected_voice.clone())
                     };
-                    let _ = app_handle.emit("chat-message", serde_json::json!({
-                        "msg_type": msg.msg_type,
-                        "player": msg.player,
-                        "message": msg.message,
-                        "voice": voice,
-                    }));
+                    let _ = app_handle.emit(
+                        "chat-message",
+                        serde_json::json!({
+                            "msg_type": msg.msg_type,
+                            "player": msg.player,
+                            "message": msg.message,
+                            "voice": voice,
+                        }),
+                    );
                     msg_queue.push_back(msg);
-                    let _ = app_handle.emit("queue-update", serde_json::json!({"depth": msg_queue.len()}));
+                    let _ = app_handle.emit(
+                        "queue-update",
+                        serde_json::json!({"depth": msg_queue.len()}),
+                    );
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {

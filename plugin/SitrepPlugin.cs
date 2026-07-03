@@ -101,7 +101,7 @@ namespace Sitrep
 
         internal static void SendToAll(string type, string player, string message, bool runTts)
         {
-            string json = "{\"t\":\"" + Escape(type) + "\",\"p\":\"" + Escape(player) + "\",\"m\":\"" + Escape(message) + "\",\"r\":" + (runTts ? "true" : "false") + "}";
+            string json = "{\"t\":\"" + Escape(type) + "\",\"p\":\"" + Escape(player) + "\",\"m\":\"" + Escape(message) + "\",\"r\":" + (runTts ? "true" : "false") + ",\"d\":null}";
             byte[] data = Encoding.UTF8.GetBytes(json + "\n");
 
             lock (_lock)

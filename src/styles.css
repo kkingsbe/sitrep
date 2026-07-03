@@ -211,6 +211,55 @@ body {
   50% { opacity: 0.3; }
 }
 
+.init-path-config {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0;
+}
+
+.path-input {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 8px 10px;
+  letter-spacing: 0.5px;
+}
+
+.install-btn {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.init-files-status {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Plugin status row has a button inline */
+#plugin-install-row.init-row {
+  display: flex;
+  gap: 6px;
+}
+
+#plugin-install-row .init-label {
+  flex-shrink: 0;
+}
+
+#plugin-install-row .init-value {
+  flex: 1;
+  text-align: left;
+}
+
+#plugin-install-row .install-btn {
+  width: auto;
+  margin-top: 0;
+  flex-shrink: 0;
+}
+
 /* ═══════════════════════════════════════════
    COCKPIT — Main Layout
    ═══════════════════════════════════════════ */
@@ -308,6 +357,33 @@ body {
   background: rgba(255, 179, 71, 0.05);
   font-weight: 500;
   letter-spacing: 1px;
+}
+
+.close-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel-raised);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.2s, border-color 0.2s, box-shadow 0.2s;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  flex-shrink: 0;
+}
+
+.close-btn:hover {
+  color: var(--hud-red);
+  border-color: var(--hud-red);
+  box-shadow: 0 0 8px var(--hud-red-glow);
+}
+
+.close-btn svg {
+  display: block;
 }
 
 /* ═══════════════════════════════════════════
@@ -551,6 +627,20 @@ body {
   line-height: 1;
 }
 
+.voice-item-play {
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+  transition: color 0.15s;
+  user-select: none;
+}
+
+.voice-item-play:hover {
+  color: var(--hud-green);
+}
+
 /* ═══════════════════════════════════════════
    FORM ELEMENTS — HUD Style
    ═══════════════════════════════════════════ */
@@ -780,6 +870,17 @@ body {
   color: var(--text-secondary);
   min-width: 24px;
   font-weight: 500;
+}
+
+.dsp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dsp-row .comms-label {
+  margin-bottom: 0;
+  min-width: 24px;
 }
 
 .chat-panel {

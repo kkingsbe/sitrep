@@ -1,6 +1,6 @@
 param(
     [string]$SourceFile = "$PSScriptRoot\..\plugin\SitrepPlugin.cs",
-    [string]$OutputDir = "D:\SteamLibrary\steamapps\common\Nuclear Option\BepInEx\plugins",
+    [string]$OutputDir = "$PSScriptRoot\..\plugin",
     [string]$GameManaged = "D:\SteamLibrary\steamapps\common\Nuclear Option\NuclearOption_Data\Managed",
     [string]$BepInExDir = "D:\SteamLibrary\steamapps\common\Nuclear Option\BepInEx\core",
     [string]$Csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
