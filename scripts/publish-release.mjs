@@ -1,4 +1,4 @@
-import { readFileSync, existsSync } from 'fs';
+import { readFileSync, writeFileSync, existsSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { join, dirname } from 'path';
@@ -22,6 +22,51 @@ function loadEnv() {
   return env;
 }
 
+function parseCliArgs() {
+  const args = process.argv.slice(2);
+  if (args.includes('--major')) return 'major';
+  if (args.includes('--minor')) return 'minor';
+  return 'patch';
+}
+
+function bumpVersion(current, bumpType) {
+  const parts = current.split('.').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) {
+    console.error(`Invalid version: ${current}`);
+    process.exit(1);
+  }
+  let [major, minor, patch] = parts;
+  switch (bumpType) {
+    case 'major':
+      major += 1;
+      minor = 0;
+      patch = 0;
+      break;
+    case 'minor':
+      minor += 1;
+      patch = 0;
+      break;
+    case 'patch':
+      patch += 1;
+      break;
+  }
+  return `${major}.${minor}.${patch}`;
+}
+
+function writeVersion(version) {
+  const configPath = join(root, 'src-tauri', 'tauri.conf.json');
+  const config = JSON.parse(readFileSync(configPath, 'utf-8'));
+  config.version = version;
+  writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n');
+
+  const cargoPath = join(root, 'src-tauri', 'Cargo.toml');
+  let cargo = readFileSync(cargoPath, 'utf-8');
+  cargo = cargo.replace(/^version = ".*?"/m, `version = "${version}"`);
+  writeFileSync(cargoPath, cargo);
+
+  console.log(`  Version bumped to ${version}`);
+}
+
 function loadConfig() {
   const configPath = join(root, 'src-tauri', 'tauri.conf.json');
   const config = JSON.parse(readFileSync(configPath, 'utf-8'));
@@ -29,6 +74,10 @@ function loadConfig() {
 }
 
 function getInstallerPath(version) {
+  const platform = process.platform;
+  if (platform === 'linux') {
+    return join(root, 'src-tauri', 'target', 'release', 'bundle', 'appimage', `SITREP_${version}_x86_64.AppImage`);
+  }
   return join(root, 'src-tauri', 'target', 'release', 'bundle', 'nsis', `SITREP_${version}_x64-setup.exe`);
 }
 
@@ -81,31 +130,40 @@ function getPluginDllPath() {
 }
 
 function buildPlugin() {
-  const scriptPath = join(root, 'scripts', 'build-plugin.ps1');
-  if (!existsSync(scriptPath)) {
-    console.error('build-plugin.ps1 not found');
-    process.exit(1);
+  if (process.platform === 'win32') {
+    const scriptPath = join(root, 'scripts', 'build-plugin.ps1');
+    if (!existsSync(scriptPath)) {
+      console.error('build-plugin.ps1 not found');
+      process.exit(1);
+    }
+    console.log('Building plugin DLL...');
+    const result = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath], {
+      cwd: root,
+      stdio: 'inherit',
+    });
+    if (result.error) {
+      console.error('Plugin build error:', result.error.message);
+      process.exit(1);
+    }
+    if (result.status !== 0) {
+      console.error('Plugin build failed with status', result.status);
+      process.exit(1);
+    }
+    const dllPath = getPluginDllPath();
+    if (!existsSync(dllPath)) {
+      console.error('Plugin DLL not found after build:', dllPath);
+      process.exit(1);
+    }
+    const size = (readFileSync(dllPath).length / 1024).toFixed(1);
+    console.log(`  ✓ Plugin built (${size} KB)\n`);
+  } else {
+    console.log('Skipping plugin build on non-Windows platform. Using pre-built DLL if available.');
+    const dllPath = getPluginDllPath();
+    if (!existsSync(dllPath)) {
+      console.error('Plugin DLL not found. Build it on Windows first:', dllPath);
+      process.exit(1);
+    }
   }
-  console.log('Building plugin DLL...');
-  const result = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath], {
-    cwd: root,
-    stdio: 'inherit',
-  });
-  if (result.error) {
-    console.error('Plugin build error:', result.error.message);
-    process.exit(1);
-  }
-  if (result.status !== 0) {
-    console.error('Plugin build failed with status', result.status);
-    process.exit(1);
-  }
-  const dllPath = getPluginDllPath();
-  if (!existsSync(dllPath)) {
-    console.error('Plugin DLL not found after build:', dllPath);
-    process.exit(1);
-  }
-  const size = (readFileSync(dllPath).length / 1024).toFixed(1);
-  console.log(`  ✓ Plugin built (${size} KB)\n`);
 }
 
 function buildTauriApp(env) {
@@ -124,11 +182,15 @@ function buildTauriApp(env) {
   }
 
   console.log('Building Tauri app...\n');
-  const privKeyContent = readFileSync(signKey, 'utf-8').trim();
-  const psCmd = `$env:TAURI_SIGNING_PRIVATE_KEY='${privKeyContent.replace(/'/g, "''")}'; $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD='${signPass.replace(/'/g, "''")}'; bun run tauri build`;
-  const result = spawnSync('powershell', ['-NoProfile', '-Command', psCmd], {
+  const envVars = {
+    ...process.env,
+    TAURI_SIGNING_PRIVATE_KEY: readFileSync(signKey, 'utf-8').trim(),
+    TAURI_SIGNING_PRIVATE_KEY_PASSWORD: signPass,
+  };
+  const result = spawnSync(process.argv[0], ['run', 'tauri', 'build'], {
     cwd: root,
     stdio: 'inherit',
+    env: envVars,
   });
 
   if (result.error) {
@@ -143,10 +205,18 @@ function buildTauriApp(env) {
 
 async function main() {
   const env = loadEnv();
+  const bumpType = parseCliArgs();
   const config = loadConfig();
-  const version = config.version;
+  const currentVersion = config.version;
   const productName = config.productName;
-  const installerName = `${productName}_${version}_x64-setup.exe`;
+
+  const version = bumpVersion(currentVersion, bumpType);
+  if (version !== currentVersion) {
+    writeVersion(version);
+  }
+
+  const platformSuffix = process.platform === 'linux' ? 'x86_64.AppImage' : 'x64-setup.exe';
+  const installerName = `${productName}_${version}_${platformSuffix}`;
   const sigName = `${installerName}.sig`;
 
   const installerPath = getInstallerPath(version);
@@ -198,16 +268,25 @@ async function main() {
 
   // Build manifest
   const existingManifest = await getExistingManifest(s3, bucket);
+  const platforms = {
+    'windows-x86_64': {
+      signature: sigContent,
+      url: installerUrl,
+    },
+  };
+
+  if (process.platform === 'linux') {
+    platforms['linux-x86_64'] = {
+      signature: sigContent,
+      url: installerUrl,
+    };
+  }
+
   const manifest = {
     version,
     notes: existingManifest?.notes || '',
     pub_date: new Date().toISOString(),
-    platforms: {
-      'windows-x86_64': {
-        signature: sigContent,
-        url: installerUrl,
-      },
-    },
+    platforms,
   };
 
   await uploadFile(s3, bucket, 'manifest.json', Buffer.from(JSON.stringify(manifest, null, 2)));

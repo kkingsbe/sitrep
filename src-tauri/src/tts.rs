@@ -10,6 +10,10 @@ pub struct VoiceInfo {
     pub gender: String,
 }
 
+pub fn get_all_voice_metadata() -> Vec<VoiceInfo> {
+    voice_metadata()
+}
+
 fn voice_metadata() -> Vec<VoiceInfo> {
     vec![
         VoiceInfo {

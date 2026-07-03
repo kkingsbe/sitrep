@@ -1,9 +1,9 @@
 {
   "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/main/crates/tauri-config-schema/schema.json",
   "productName": "SITREP",
-  "version": "0.1.0",
+  "version": "0.1.11",
   "identifier": "com.sitrep.app",
-    "build": {
+  "build": {
     "frontendDist": "../src",
     "beforeDevCommand": ""
   },
@@ -30,18 +30,21 @@
   },
   "plugins": {
     "updater": {
-      "active": true,
       "endpoints": [
         "https://pub-2ae322d834bf41d2a2206155245a687f.r2.dev/manifest.json"
       ],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg4MkVEQjc2Njg1QjAxMTQKUldRVUFWdG9kdHN1aU4wTzdVV2xyei9xNHJseXhqK3VDMXN6Y0ZOQ2FWaTF1cUlRWTdYRHkyZzIK",
-      "dialog": true
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg4MkVEQjc2Njg1QjAxMTQKUldRVUFWdG9kdHN1aU4wTzdVV2xyei9xNHJseXhqK3VDMXN6Y0ZOQ2FWaTF1cUlRWTdYRHkyZzIK"
     }
   },
-    "bundle": {
+  "bundle": {
     "active": true,
     "createUpdaterArtifacts": true,
-    "targets": "nsis",
+    "targets": [
+      "nsis",
+      "appimage",
+      "deb",
+      "rpm"
+    ],
     "icon": [
       "icons/icon.ico",
       "icons/icon.png"
@@ -55,6 +58,15 @@
       "nsis": {
         "installMode": "currentUser"
       }
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "libasound2-dev"
+        ]
+      },
+      "appimage": {},
+      "rpm": {}
     }
   }
 }

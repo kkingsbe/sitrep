@@ -4,8 +4,10 @@ using Mirage;
 using NuclearOption.Chat;
 using NuclearOption.Networking;
 using System;
+using System.Collections.Concurrent;
 using System.IO;
-using System.IO.Pipes;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 
@@ -14,10 +16,9 @@ namespace Sitrep
     [BepInPlugin("dev.kilo.sitrep", "SITREP", "1.0.0")]
     public class SitrepPlugin : BaseUnityPlugin
     {
-        private static NamedPipeServerStream _pipe;
-        private static readonly object _lock = new object();
-        private static bool _running = true;
-        private static bool _clientDisconnected = false;
+        private static readonly BlockingCollection<byte[]> _queue =
+            new BlockingCollection<byte[]>(new ConcurrentQueue<byte[]>(), 256);
+        private static volatile bool _running = true;
         private static BepInEx.Logging.ManualLogSource _log;
 
         void Awake()
@@ -31,8 +32,7 @@ namespace Sitrep
                 PatchUserCodes(harmony);
                 _log.LogInfo("Harmony patches active");
 
-                _pipe = new NamedPipeServerStream("Sitrep", PipeDirection.Out, 1, PipeTransmissionMode.Byte);
-                new Thread(AcceptorLoop) { IsBackground = true }.Start();
+                new Thread(WriterLoop) { IsBackground = true }.Start();
             }
             catch (Exception ex)
             {
@@ -42,10 +42,10 @@ namespace Sitrep
 
         private void PatchUserCodes(Harmony harmony)
         {
-            try
+            var type = typeof(ChatManager);
+            foreach (var m in AccessTools.GetDeclaredMethods(type))
             {
-                var type = typeof(ChatManager);
-                foreach (var m in AccessTools.GetDeclaredMethods(type))
+                try
                 {
                     if (m.Name.StartsWith("UserCode_RpcServerMessage"))
                     {
@@ -58,77 +58,83 @@ namespace Sitrep
                         _log.LogInfo(string.Format("Patched {0}", m.Name));
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                _log.LogError(string.Format("PatchUserCodes: {0}", ex.Message));
+                catch (Exception ex)
+                {
+                    _log.LogError(string.Format("Failed to patch {0}: {1}", m.Name, ex.Message));
+                }
             }
         }
 
         // OnDestroy and OnApplicationQuit intentionally empty.
-        // The AcceptorLoop thread and pipe handle are cleaned up by the OS on process exit.
-        // Calling Dispose here would race with WaitForConnection in the AcceptorLoop,
-        // corrupting the Win32 pipe state (ERROR_BROKEN_PIPE on next client connect).
+        // The WriterLoop thread and pipe handles are cleaned up by the OS on process exit.
+        // Calling Dispose here would race with WaitForConnection, corrupting Win32 pipe state.
 
-        private void AcceptorLoop()
+        private void WriterLoop()
         {
+            var localAddr = IPAddress.Loopback;
+            int port = 49152;
+
             while (_running)
             {
                 try
                 {
-                    _pipe.WaitForConnection();
-                    _log.LogInfo("Client connected");
-                    _clientDisconnected = false;
+                    var listener = new TcpListener(localAddr, port);
+                    listener.Start(1);
 
-                    while (_running && !_clientDisconnected)
+                    using (var client = listener.AcceptTcpClient())
+                    using (var stream = client.GetStream())
                     {
-                        Thread.Sleep(200);
+                        _log.LogInfo("Client connected");
+
+                        while (_running)
+                        {
+                            byte[] data = _queue.Take();
+                            stream.Write(data, 0, data.Length);
+                            stream.Flush();
+                        }
                     }
 
-                    if (_running && _clientDisconnected)
-                    {
-                        _log.LogInfo("Client disconnected, recycling pipe");
-                        _pipe.Disconnect();
-                    }
+                    listener.Stop();
                 }
                 catch (Exception ex)
                 {
-                    _log.LogError(string.Format("Acceptor: {0}", ex.Message));
-                    Thread.Sleep(1000);
+                    _log.LogInfo(string.Format("TCP cycle ended: {0}", ex.Message));
+                    Thread.Sleep(500);
                 }
             }
         }
 
         internal static void SendToAll(string type, string player, string message, bool runTts)
         {
-            string json = "{\"t\":\"" + Escape(type) + "\",\"p\":\"" + Escape(player) + "\",\"m\":\"" + Escape(message) + "\",\"r\":" + (runTts ? "true" : "false") + ",\"d\":null}";
-            byte[] data = Encoding.UTF8.GetBytes(json + "\n");
+            string json = BuildJson(type, player, message, runTts);
+            _queue.TryAdd(Encoding.UTF8.GetBytes(json + "\n"));
+        }
 
-            lock (_lock)
-            {
-                if (_pipe == null)
-                    return;
-
-                try
-                {
-                    _pipe.Write(data, 0, data.Length);
-                    _pipe.Flush();
-                }
-                catch (IOException)
-                {
-                    _log.LogInfo("Write failed, client disconnected");
-                    _clientDisconnected = true;
-                }
-            }
+        private static string BuildJson(string type, string player, string message, bool runTts)
+        {
+            return "{\"t\":\"" + Escape(type) + "\",\"p\":\"" + Escape(player) + "\",\"m\":\"" + Escape(message) + "\",\"r\":" + (runTts ? "true" : "false") + ",\"d\":null,\"v\":1}";
         }
 
         private static string Escape(string s)
         {
-            return s.Replace("\\", "\\\\")
-                    .Replace("\"", "\\\"")
-                    .Replace("\n", "\\n")
-                    .Replace("\r", "\\r")
-                    .Replace("\t", "\\t");
+            if (string.IsNullOrEmpty(s)) return "";
+            var sb = new StringBuilder(s.Length + 8);
+            foreach (char c in s)
+            {
+                switch (c)
+                {
+                    case '\\': sb.Append("\\\\"); break;
+                    case '"':  sb.Append("\\\""); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < 0x20) sb.AppendFormat("\\u{0:x4}", (int)c);
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            return sb.ToString();
         }
     }
 

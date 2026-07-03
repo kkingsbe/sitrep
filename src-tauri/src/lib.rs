@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::RwLock;
 use tauri::Emitter;
 use tauri::Manager;
+use tauri_plugin_updater::UpdaterExt;
 
 mod audio;
 mod config;
@@ -423,6 +424,40 @@ async fn remove_player_dsp_override(
 }
 
 #[tauri::command]
+async fn get_auto_assign(state: tauri::State<'_, AppState>) -> Result<bool, String> {
+    let config = state.config.read().unwrap();
+    Ok(config.auto_assign_voices)
+}
+
+#[tauri::command]
+async fn set_auto_assign(state: tauri::State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    let mut config = state.config.write().unwrap();
+    config.auto_assign_voices = enabled;
+    config.save();
+    Ok(())
+}
+
+fn resolve_player_voice(config: &AppConfig, player: &str, all_voices: &[tts::VoiceInfo]) -> String {
+    if let Some(voice) = config.player_voice_overrides.get(player) {
+        return voice.clone();
+    }
+    if config.auto_assign_voices {
+        return pick_voice_for_player(player, all_voices, &config.selected_voice);
+    }
+    config.selected_voice.clone()
+}
+
+fn pick_voice_for_player(player_name: &str, all_voices: &[tts::VoiceInfo], exclude_voice: &str) -> String {
+    let filtered: Vec<&tts::VoiceInfo> = all_voices.iter().filter(|v| v.id != exclude_voice).collect();
+    if filtered.is_empty() {
+        return all_voices[0].id.clone();
+    }
+    let hash = audio::hash_player_name(player_name);
+    let idx = (hash as usize) % filtered.len();
+    filtered[idx].id.clone()
+}
+
+#[tauri::command]
 async fn get_game_path(state: tauri::State<'_, AppState>) -> Result<Option<String>, String> {
     let config = state.config.read().unwrap();
     Ok(config.game_path.as_ref().map(|p| p.to_string_lossy().to_string()))
@@ -431,9 +466,16 @@ async fn get_game_path(state: tauri::State<'_, AppState>) -> Result<Option<Strin
 #[tauri::command]
 async fn set_game_path(state: tauri::State<'_, AppState>, path: String) -> Result<(), String> {
     let path = PathBuf::from(&path);
-    let exe_path = path.join("NuclearOption.exe");
-    if !exe_path.exists() {
-        return Err("Game not found at this path — no NuclearOption.exe".into());
+
+    let exe_names: &[&str] = if cfg!(target_os = "windows") {
+        &["NuclearOption.exe"]
+    } else {
+        &["NuclearOption", "NuclearOption.exe", "NuclearOption.x86_64"]
+    };
+
+    let found = exe_names.iter().any(|name| path.join(name).exists());
+    if !found {
+        return Err("Game not found at this path — no NuclearOption executable".into());
     }
     let mut config = state.config.write().unwrap();
     config.game_path = Some(path);
@@ -494,13 +536,27 @@ async fn detect_game_path() -> Result<Option<String>, String> {
 }
 
 fn detect_steam_game_path() -> Option<String> {
-    // Try reading Steam path from registry
+    #[cfg(target_os = "windows")]
+    {
+        detect_steam_game_path_windows()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        detect_steam_game_path_linux()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        None
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn detect_steam_game_path_windows() -> Option<String> {
     let steam_path = read_registry(
         r"SOFTWARE\Valve\Steam",
         "SteamPath",
     )?;
 
-    // Check default library
     let candidates = vec![
         PathBuf::from(&steam_path).join("steamapps").join("common").join("Nuclear Option"),
         PathBuf::from("C:\\Program Files (x86)\\Steam").join("steamapps").join("common").join("Nuclear Option"),
@@ -515,6 +571,29 @@ fn detect_steam_game_path() -> Option<String> {
     None
 }
 
+#[cfg(target_os = "linux")]
+fn detect_steam_game_path_linux() -> Option<String> {
+    let steam_root = dirs::home_dir()?
+        .join(".steam")
+        .join("steam");
+
+    let candidates = vec![
+        steam_root.join("steamapps").join("common").join("Nuclear Option"),
+    ];
+
+    for candidate in candidates {
+        if candidate.join("NuclearOption.exe").exists()
+            || candidate.join("NuclearOption").exists()
+            || candidate.join("NuclearOption.x86_64").exists()
+        {
+            return Some(candidate.to_string_lossy().to_string());
+        }
+    }
+
+    None
+}
+
+#[cfg(target_os = "windows")]
 fn read_registry(key: &str, value: &str) -> Option<String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -533,7 +612,6 @@ fn read_registry(key: &str, value: &str) -> Option<String> {
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    // Parse: "    SteamPath    REG_SZ    C:\Program Files (x86)\Steam"
     for line in stdout.lines() {
         let trimmed = line.trim();
         if trimmed.starts_with(value) {
@@ -580,6 +658,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
         .setup(move |app| {
             app.manage(AppState {
                 config: RwLock::new(config),
@@ -596,6 +675,14 @@ pub fn run() {
             let app_handle = app.handle().clone();
             std::thread::spawn(move || {
                 process_background(app_handle, msg_rx, status_rx);
+            });
+
+            // Check for updates in background
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = check_for_update(handle).await {
+                    eprintln!("[updater] error: {e}");
+                }
             });
 
             Ok(())
@@ -634,6 +721,8 @@ pub fn run() {
             get_player_dsp_overrides,
             set_player_dsp_override,
             remove_player_dsp_override,
+            get_auto_assign,
+            set_auto_assign,
             close_app,
             get_game_path,
             set_game_path,
@@ -643,6 +732,28 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+async fn check_for_update(app: tauri::AppHandle) -> tauri_plugin_updater::Result<()> {
+    if let Some(update) = app.updater()?.check().await? {
+        println!("[updater] update found: v{}", update.version);
+        update
+            .download_and_install(
+                |chunk, total| {
+                    if let Some(total) = total {
+                        let pct = (chunk as f64 / total as f64 * 100.0) as u32;
+                        println!("[updater] downloading... {pct}%");
+                    }
+                },
+                || println!("[updater] download complete, installing..."),
+            )
+            .await?;
+        eprintln!("[updater] restarting to apply update");
+        app.restart();
+    } else {
+        println!("[updater] no update available");
+    }
+    Ok(())
 }
 
 fn process_background(
@@ -667,11 +778,7 @@ fn process_background(
             let voice = {
                 let state = app_handle.state::<AppState>();
                 let config = state.config.read().unwrap();
-                config
-                    .player_voice_overrides
-                    .get(&msg.player)
-                    .cloned()
-                    .unwrap_or_else(|| config.selected_voice.clone())
+                resolve_player_voice(&config, &msg.player, &tts::get_all_voice_metadata())
             };
             let _ = app_handle.emit(
                 "chat-message",
@@ -724,11 +831,7 @@ fn process_background(
 
                 let (voice, speed, volume, radio_effect, signal_quality, player_dsp, dsp_depth) = {
                     let config = state.config.read().unwrap();
-                    let voice = config
-                        .player_voice_overrides
-                        .get(&msg.player)
-                        .cloned()
-                        .unwrap_or_else(|| config.selected_voice.clone());
+                    let voice = resolve_player_voice(&config, &msg.player, &tts::get_all_voice_metadata());
                     let dsp = config.player_dsp_overrides.get(&msg.player).cloned();
                     (
                         voice,
@@ -788,11 +891,7 @@ fn process_background(
                     let voice = {
                         let state = app_handle.state::<AppState>();
                         let config = state.config.read().unwrap();
-                        config
-                            .player_voice_overrides
-                            .get(&msg.player)
-                            .cloned()
-                            .unwrap_or_else(|| config.selected_voice.clone())
+                        resolve_player_voice(&config, &msg.player, &tts::get_all_voice_metadata())
                     };
                     let _ = app_handle.emit(
                         "chat-message",

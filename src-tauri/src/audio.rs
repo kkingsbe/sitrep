@@ -525,7 +525,7 @@ fn soft_clip(sample: f32) -> f32 {
     }
 }
 
-fn hash_player_name(name: &str) -> u64 {
+pub fn hash_player_name(name: &str) -> u64 {
     let mut hash: u64 = 5381;
     for b in name.bytes() {
         hash = hash.wrapping_mul(33).wrapping_add(b as u64);

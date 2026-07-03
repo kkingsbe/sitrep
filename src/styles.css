@@ -20,7 +20,7 @@
   --hud-red-glow: rgba(255, 51, 85, 0.2);
   --text-primary: #ccffdd;
   --text-secondary: #77aa88;
-  --text-muted: #3a6644;
+  --text-muted: #5a9966;
   --font-display: 'Orbitron', sans-serif;
   --font-body: 'Space Grotesk', sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
@@ -816,9 +816,16 @@ body {
   gap: 8px;
 }
 
-.radio-row .comms-label {
+.radio-row .comms-label,
+.auto-assign-row .comms-label {
   margin-bottom: 0;
   min-width: 36px;
+}
+
+.auto-assign-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .hud-toggle {

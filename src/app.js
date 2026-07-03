@@ -9,6 +9,7 @@ var blacklistedPlayers = [];
 var playerVoiceOverrides = {};
 var selectedOverrideVoice = null;
 var ctxMenuOpen = false;
+var autoAssignEnabled = false;
 
 function init() {
   checkGamePath();
@@ -349,6 +350,13 @@ function setupEventListeners() {
     var enabled = e.target.checked;
     document.getElementById('radio-effect-label').textContent = enabled ? 'ON' : 'OFF';
     invoke('set_radio_effect', { enabled: enabled });
+  });
+
+  document.getElementById('auto-assign-toggle').addEventListener('change', function (e) {
+    var enabled = e.target.checked;
+    autoAssignEnabled = enabled;
+    document.getElementById('auto-assign-label').textContent = enabled ? 'ON' : 'OFF';
+    invoke('set_auto_assign', { enabled: enabled });
   });
 
   var sigSlider = document.getElementById('signal-quality-slider');
@@ -864,6 +872,11 @@ function loadSettings() {
   invoke('get_radio_effect').then(function (enabled) {
     document.getElementById('radio-effect-toggle').checked = enabled;
     document.getElementById('radio-effect-label').textContent = enabled ? 'ON' : 'OFF';
+  });
+  invoke('get_auto_assign').then(function (enabled) {
+    autoAssignEnabled = enabled;
+    document.getElementById('auto-assign-toggle').checked = enabled;
+    document.getElementById('auto-assign-label').textContent = enabled ? 'ON' : 'OFF';
   });
   invoke('get_dsp_depth').then(function (depth) {
     document.getElementById('dsp-depth-slider').value = depth;

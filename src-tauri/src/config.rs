@@ -27,6 +27,8 @@ pub struct AppConfig {
     pub dsp_depth: f32,
     #[serde(default)]
     pub game_path: Option<PathBuf>,
+    #[serde(default)]
+    pub auto_assign_voices: bool,
 }
 
 fn default_true() -> bool {
@@ -71,17 +73,29 @@ impl Default for AppConfig {
             player_dsp_overrides: HashMap::new(),
             dsp_depth: 1.0,
             game_path: None,
+            auto_assign_voices: false,
         }
     }
 }
 
 fn dirs_or_default() -> PathBuf {
-    let base = std::env::var("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join("sitrep");
-    let _ = std::fs::create_dir_all(&base);
-    base
+    #[cfg(target_os = "linux")]
+    {
+        let base = dirs::config_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("sitrep");
+        let _ = std::fs::create_dir_all(&base);
+        base
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let base = std::env::var("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("sitrep");
+        let _ = std::fs::create_dir_all(&base);
+        base
+    }
 }
 
 impl AppConfig {
