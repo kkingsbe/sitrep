@@ -1,0 +1,143 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <AssemblyName>Sitrep</AssemblyName>
+    <RootNamespace>Sitrep</RootNamespace>
+    <OutputPath>bin\$(Configuration)</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.*" />
+    <PackageReference Include="NAudio" Version="2.2.*" />
+    <PackageReference Include="System.Text.Json" Version="8.0.*" />
+    <PackageReference Include="System.Net.Http" Version="4.3.*" />
+    <PackageReference Include="System.IO.Compression" Version="4.3.*" />
+    <PackageReference Include="System.IO.Compression.ZipFile" Version="4.3.*" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <NoWarn>CS0067</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(NuclearOptionRoot)\NuclearOption_Data\Managed\Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Mirage">
+      <HintPath>$(NuclearOptionRoot)\NuclearOption_Data\Managed\Mirage.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(NuclearOptionRoot)\NuclearOption_Data\Managed\UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(NuclearOptionRoot)\NuclearOption_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(NuclearOptionRoot)\NuclearOption_Data\Managed\UnityEngine.UI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.IMGUIModule">
+      <HintPath>$(NuclearOptionRoot)\NuclearOption_Data\Managed\UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UIModule">
+      <HintPath>$(NuclearOptionRoot)\NuclearOption_Data\Managed\UnityEngine.UIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.TextRenderingModule">
+      <HintPath>$(NuclearOptionRoot)\NuclearOption_Data\Managed\UnityEngine.TextRenderingModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.InputLegacyModule">
+      <HintPath>$(NuclearOptionRoot)\NuclearOption_Data\Managed\UnityEngine.InputLegacyModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Unity.TextMeshPro">
+      <HintPath>$(NuclearOptionRoot)\NuclearOption_Data\Managed\Unity.TextMeshPro.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="BepInEx">
+      <HintPath>$(NuclearOptionRoot)\BepInEx\core\BepInEx.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(NuclearOptionRoot)\BepInEx\core\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Exclude test harness from the plugin compile set -->
+  <ItemGroup>
+    <Compile Remove="test\**\*.cs" />
+    <None Remove="test\**\*.cs" />
+  </ItemGroup>
+
+  <!-- Deploy dependency DLLs (not Sitrep itself) to plugins/ for assembly resolution -->
+  <Target Name="DeployDepsToGame" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug' And '$(NuclearOptionRoot)' != ''">
+    <ItemGroup>
+      <_DepDlls Include="$(OutputPath)\*.dll" Exclude="$(OutputPath)\onnxruntime*.dll;$(OutputPath)\Sitrep.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_DepDlls)" DestinationFolder="$(NuclearOptionRoot)\BepInEx\plugins" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(OutputPath)\onnxruntime.dll" DestinationFolder="$(NuclearOptionRoot)" SkipUnchangedFiles="true" />
+    <ItemGroup>
+      <_EspeakFiles Include="espeak\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_EspeakFiles)" DestinationFolder="$(NuclearOptionRoot)\BepInEx\plugins\espeak\%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- Deploy Sitrep.dll (+ PDB) to scripts/ for ScriptEngine hot reload -->
+  <Target Name="DeployToScripts" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug' And '$(NuclearOptionRoot)' != ''">
+    <Copy SourceFiles="$(OutputPath)\Sitrep.dll" DestinationFolder="$(NuclearOptionRoot)\BepInEx\scripts" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(OutputPath)\Sitrep.pdb" DestinationFolder="$(NuclearOptionRoot)\BepInEx\scripts" Condition="Exists('$(OutputPath)\Sitrep.pdb')" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- Create distribution ZIP with game-mirrored directory structure -->
+  <Target Name="CreateDistZip" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <PropertyGroup>
+      <DistBase>$(OutputPath)dist</DistBase>
+      <DistGameDir>$(DistBase)\Nuclear Option</DistGameDir>
+      <DistPluginsDir>$(DistGameDir)\BepInEx\plugins</DistPluginsDir>
+      <DistZip>$(OutputPath)sitrep-$(Version).zip</DistZip>
+    </PropertyGroup>
+
+    <!-- Clean and create staging directory -->
+    <RemoveDir Directories="$(DistBase)" />
+    <MakeDir Directories="$(DistPluginsDir)" />
+
+    <!-- Copy all managed DLLs to BepInEx/plugins/ (exclude native onnxruntime, pdb) -->
+    <ItemGroup>
+      <_PluginDlls Include="$(OutputPath)\*.dll" Exclude="$(OutputPath)\onnxruntime*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_PluginDlls)" DestinationFolder="$(DistPluginsDir)" />
+
+    <!-- Copy native onnxruntime DLLs to game root -->
+    <ItemGroup>
+      <_NativeDlls Include="$(OutputPath)\onnxruntime*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_NativeDlls)" DestinationFolder="$(DistGameDir)" />
+
+    <!-- Copy espeak-ng binaries to BepInEx/plugins/espeak/ -->
+    <ItemGroup>
+      <_DistEspeak Include="espeak\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_DistEspeak)" DestinationFolder="$(DistPluginsDir)\espeak\%(RecursiveDir)" />
+
+    <!-- Zip the staging directory -->
+    <ZipDirectory SourceDirectory="$(DistBase)" DestinationFile="$(DistZip)" Overwrite="true" />
+
+    <!-- Clean up staging -->
+    <RemoveDir Directories="$(DistBase)" />
+
+    <Message Text="Created distribution ZIP: $(DistZip)" Importance="high" />
+  </Target>
+</Project>

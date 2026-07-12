@@ -1,0 +1,163 @@
+using UnityEngine;
+
+namespace Sitrep.Ui
+{
+    internal static class UiColors
+    {
+        public static readonly Color BgCockpit = Hex(0x08080f);
+        public static readonly Color BgPanel = Hex(0x0e0e1a);
+        public static readonly Color BgPanelRaised = Hex(0x161626);
+        public static readonly Color BorderSubtle = Hex(0x1e1e3a);
+        public static readonly Color BorderPanel = Hex(0x2a2a5a);
+        public static readonly Color HudGreen = Hex(0x33ff99);
+        public static readonly Color HudGreenDim = Hex(0x1a8a55);
+        public static readonly Color HudAmber = Hex(0xffb347);
+        public static readonly Color HudRed = Hex(0xff3355);
+        public static readonly Color TextPrimary = Hex(0xccffdd);
+        public static readonly Color TextSecondary = Hex(0x77aa88);
+        public static readonly Color TextMuted = Hex(0x3a6644);
+        public static readonly Color GlowGreen = new Color(0.2f, 1.0f, 0.37f, 0.12f);
+        public static readonly Color GlowAmber = new Color(1.0f, 0.7f, 0.28f, 0.12f);
+
+        private static Color Hex(int rgb)
+        {
+            float r = ((rgb >> 16) & 0xFF) / 255f;
+            float g = ((rgb >> 8) & 0xFF) / 255f;
+            float b = (rgb & 0xFF) / 255f;
+            return new Color(r, g, b);
+        }
+    }
+
+    internal static class TextureFactory
+    {
+        private static Texture2D _cachedPanelBg;
+        private static Texture2D _cachedScanline;
+        private static Texture2D _cachedFrostedGlass;
+        private static Texture2D _cachedCircle8;
+        private static Texture2D _cachedCircle14;
+
+        public static Texture2D CreatePanelBackground(int width, int height, Color bgColor, Color borderColor, float borderWidth = 1f)
+        {
+            if (_cachedPanelBg == null)
+            {
+                var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+                tex.filterMode = FilterMode.Bilinear;
+                tex.wrapMode = TextureWrapMode.Clamp;
+
+                var pixels = new Color[width * height];
+
+                for (int y = 0; y < height; y++)
+                {
+                    for (int x = 0; x < width; x++)
+                    {
+                        bool onBorder = x < borderWidth || x >= width - borderWidth ||
+                                        y < borderWidth || y >= height - borderWidth;
+                        pixels[y * width + x] = onBorder ? borderColor : bgColor;
+                    }
+                }
+
+                tex.SetPixels(pixels);
+                tex.Apply();
+                _cachedPanelBg = tex;
+            }
+            return _cachedPanelBg;
+        }
+
+        public static Texture2D CreateScanlineTexture(int width, int height, float lineThickness = 2f, float lineSpacing = 4f)
+        {
+            if (_cachedScanline == null)
+            {
+                var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+                tex.filterMode = FilterMode.Point;
+                tex.wrapMode = TextureWrapMode.Repeat;
+
+                var pixels = new Color[width * height];
+                var dark = new Color(0, 0, 0, 0.06f);
+                var clear = new Color(0, 0, 0, 0);
+
+                for (int y = 0; y < height; y++)
+                {
+                    float rowInPattern = y % (lineThickness + lineSpacing);
+                    Color c = rowInPattern < lineThickness ? dark : clear;
+                    for (int x = 0; x < width; x++)
+                        pixels[y * width + x] = c;
+                }
+
+                tex.SetPixels(pixels);
+                tex.Apply();
+                _cachedScanline = tex;
+            }
+            return _cachedScanline;
+        }
+
+        public static Texture2D CreateFrostedGlassTexture(int width, int height)
+        {
+            if (_cachedFrostedGlass == null)
+            {
+                var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+                tex.filterMode = FilterMode.Bilinear;
+                tex.wrapMode = TextureWrapMode.Clamp;
+
+                var pixels = new Color[width * height];
+                var noise = new System.Random(42);
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    float n = (float)noise.NextDouble() * 0.04f;
+                    pixels[i] = new Color(0.03f + n, 0.04f + n, 0.08f + n, 0.85f);
+                }
+
+                tex.SetPixels(pixels);
+                tex.Apply();
+                _cachedFrostedGlass = tex;
+            }
+            return _cachedFrostedGlass;
+        }
+
+        public static Texture2D CreateCircleTexture(int diameter)
+        {
+            if (diameter == 8 && _cachedCircle8 != null)
+                return _cachedCircle8;
+            if (diameter == 14 && _cachedCircle14 != null)
+                return _cachedCircle14;
+
+            var tex = new Texture2D(diameter, diameter, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+
+            var pixels = new Color[diameter * diameter];
+            float radius = diameter * 0.5f;
+            float center = radius;
+
+            for (int y = 0; y < diameter; y++)
+            {
+                for (int x = 0; x < diameter; x++)
+                {
+                    float dx = x - center + 0.5f;
+                    float dy = y - center + 0.5f;
+                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                    float alpha = Mathf.Clamp01(1f - (dist - radius + 1f));
+                    pixels[y * diameter + x] = new Color(1, 1, 1, alpha);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+
+            if (diameter == 8) _cachedCircle8 = tex;
+            else if (diameter == 14) _cachedCircle14 = tex;
+
+            return tex;
+        }
+    }
+
+    internal static class ColorExtensions
+    {
+        public static string ToHex(this Color c)
+        {
+            int r = Mathf.RoundToInt(c.r * 255);
+            int g = Mathf.RoundToInt(c.g * 255);
+            int b = Mathf.RoundToInt(c.b * 255);
+            return $"{r:X2}{g:X2}{b:X2}";
+        }
+    }
+}

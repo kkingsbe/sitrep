@@ -1,100 +1,82 @@
 # SITREP
 
-A Chat TTS companion app for **Nuclear Option**. Intercepts in-game chat via a BepInEx plugin and reads messages aloud using Kokoro TTS, with a cockpit/HUD-themed UI.
-
-## Components
-
-- **`plugin/`** — BepInEx Harmony patcher that hooks game chat and sends JSON over a named pipe
-- **`src-tauri/`** — Rust Tauri v2 backend: named pipe client, Kokoro TTS, rodio audio playback
-- **`src/`** — Frontend (HTML/CSS/JS) with a military HUD aesthetic
-
-## Prerequisites
-
-- [Rust](https://www.rust-lang.org/) (latest stable)
-- [Bun](https://bun.sh) (for Tauri CLI)
-- [.NET Framework 4.8 SDK](https://dotnet.microsoft.com/en-us/download/dotnet-framework/net48) (for plugin compilation)
-
-## Distribution
-
-SITREP is distributed as a Windows NSIS installer via **Cloudflare R2**, with built-in auto-updates via `tauri-plugin-updater`.
-
-### Installer Build
-
-```powershell
-$env:TAURI_SIGNING_PRIVATE_KEY_PATH = "$HOME\.tauri\sitrep.key"
-$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "your-key-password"
-bun run tauri build
-```
-
-Output: `src-tauri/target/release/bundle/nsis/SITREP_<version>_x64-setup.exe`
-
-### Publishing a Release
-
-1. Bump `version` in `src-tauri/tauri.conf.json`
-2. Run the signed build above
-3. Run the publish script:
-   ```powershell
-   bun scripts/publish-release.mjs
-   ```
-4. Users auto-update on next launch via the built-in update dialog
-
-### Code Signing
-
-Without a code signing certificate, Windows SmartScreen will warn users. To sign, set `TAURI_WINDOWS_SIGNING_CERTIFICATE` or configure `bundle.windows.certificateThumbprint` in `tauri.conf.json`.
-
-## Getting Started
-
-### 1. Build & Install the Plugin
-
-```powershell
-.\scripts\build-plugin.ps1
-```
-
-This compiles `plugin/SitrepPlugin.cs` and places `Sitrep.dll` in the game's BepInEx plugins directory.
-
-### 2. Run the Tauri App
-
-```bash
-bun install
-bun run tauri dev
-```
-
-The app will:
-1. Check for TTS model files and download them if missing
-2. Connect to the game's named pipe `\\.\pipe\Sitrep`
-3. Display the SITREP cockpit UI for voice/speed/volume control
-
-## Project Structure
-
-```
-├── plugin/
-│   └── SitrepPlugin.cs          # BepInEx game plugin
-├── scripts/
-│   └── build-plugin.ps1         # Plugin build script
-├── src/
-│   ├── index.html               # Tauri frontend entry
-│   ├── styles.css               # HUD-themed CSS
-│   └── app.js                   # Frontend logic
-├── src-tauri/
-│   ├── Cargo.toml
-│   ├── tauri.conf.json
-│   └── src/
-│       ├── lib.rs               # Tauri commands + message queue
-│       ├── pipe.rs              # Named pipe client
-│       ├── tts.rs               # Kokoro TTS wrapper
-│       ├── audio.rs             # rodio playback + radio effect
-│       ├── config.rs            # Settings persistence
-│       └── download.rs          # Model/voice file downloader
-└── package.json
-```
+A BepInEx plugin for Nuclear Option that reads in-game chat aloud via Kokoro TTS, with an optional radio DSP effect and a cockpit/HUD uGUI overlay. Everything runs in-process inside Unity Mono — no external backend, no IPC, no installer.
 
 ## Features
 
-- Real-time game chat interception via Harmony patching
-- 28 Kokoro TTS voices (male/female, English)
-- Voice favorites, per-player voice overrides, player blacklist
-- Radio effect toggle (squelch + bandpass filter)
-- Adjustable speed (0.5x–2.0x), volume, and UI zoom
-- Named pipe protocol for game ↔ app communication
-- Auto-reconnection, message queuing, overlapping synthesis/playback
-- Cockpit/HUD-inspired dark UI with phosphor green accents
+- Real-time game chat interception via Harmony patching (`plugin/SitrepPlugin.cs`)
+- 28 Kokoro TTS voices (male/female, English) via ONNX Runtime
+- Per-player voice overrides, voice favorites, player blacklist
+- Multi-stage radio DSP: HPF → compressor → saturation → LPF + peak → noise/hum/flutter/dropouts → CVSD bitcrush
+- Cockpit/HUD-style uGUI chat overlay + IMGUI settings panel
+- Configurable speed, volume, signal quality, DSP depth, UI scale
+- JSON config at `%APPDATA%/sitrep/config.json`
+- Auto-downloads TTS model files from GitHub releases on first launch
+
+See `docs/architecture.md` for the full data flow and component breakdown, and `AGENTS.md` for the development workflow.
+
+## Prerequisites
+
+| Tool | Version | Purpose |
+|------|---------|---------|
+| [.NET SDK](https://dotnet.microsoft.com/en-us/download) | 8.0+ | Build the plugin (targets net472) |
+| .NET Framework 4.8 SDK | 4.8 | Target framework for BepInEx compatibility |
+| [Nuclear Option](https://store.steampowered.com/app/2675620) | Any | Game to hook |
+| [BepInEx](https://github.com/BepInEx/BepInEx) | 5.x (Mono) | Plugin loader |
+| [espeak-ng](https://github.com/espeak-ng/espeak-ng) | bundled | Phonemization (bundled in `plugin/espeak/`) |
+
+## Build
+
+Set the game install path once:
+
+```powershell
+[Environment]::SetEnvironmentVariable("NuclearOptionRoot", "D:\SteamLibrary\steamapps\common\Nuclear Option", "User")
+```
+
+Build and auto-deploy to the game (Debug, only when `NuclearOptionRoot` is set):
+
+```powershell
+dotnet build plugin\Sitrep.csproj -c Debug
+```
+
+Build without deploy (Release):
+
+```powershell
+dotnet build plugin\Sitrep.csproj -c Release
+```
+
+To override the game path locally without an env var, copy `plugin/Directory.Build.user.props.example` to `plugin/Directory.Build.user.props` and edit it.
+
+## Install (manual, without auto-deploy)
+
+1. Copy `plugin/bin/Release/*.dll` (except `onnxruntime*.dll`) into `<game>/BepInEx/plugins/`
+2. Copy `plugin/bin/Release/onnxruntime.dll` to the game root (next to `NuclearOption.exe`)
+3. Launch the game — SITREP downloads the TTS models on first run
+
+## Usage
+
+- Open chat in-game — messages are read aloud with the selected voice
+- Press **F6** (with [BepInEx.Debug ScriptEngine](https://github.com/BepInEx/BepInEx.Debug) r11.1 installed) to hot-reload the plugin from `BepInEx/scripts/`
+- The in-game IMGUI settings panel lets you change voice, speed, volume, signal quality, and per-player overrides
+
+## Development
+
+### TTS iteration outside the game
+
+Use the standalone harness at `plugin/test/TtsTest/` (links the same TTS + Audio sources):
+
+```powershell
+dotnet run --project plugin\test\TtsTest -c Release -- --play
+dotnet run --project plugin\test\TtsTest -c Release -- --radio --play --quality 0.5 --depth 1.0
+```
+
+Flags: `--radio/-r`, `--play/-p`, `--voice/-v <id>`, `--text/-t "..."`, `--quality/-q 0..1`, `--depth/-d 0..1`, `--player <name>`, `--squelch/-s <ms>`
+
+### Plugin hot-reload
+
+1. Launch the game; BepInEx loads SITREP from `plugins/`
+2. Edit code under `plugin/src/`
+3. `dotnet build plugin\Sitrep.csproj -c Debug` — auto-deploys
+4. Press **F6** in-game to reload from `BepInEx/scripts/`
+
+See `AGENTS.md` for the full development workflow and code style guidelines.

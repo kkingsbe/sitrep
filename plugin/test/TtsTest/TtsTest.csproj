@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />
+    <PackageReference Include="System.IO.Compression.ZipFile" Version="4.3.*" />
+    <PackageReference Include="NAudio" Version="2.2.*" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Tts\TtsEngine.cs" Link="TtsEngine.cs" />
+    <Compile Include="..\..\src\Tts\VoiceMetadata.cs" Link="VoiceMetadata.cs" />
+    <Compile Include="..\..\src\Audio\RadioChannel.cs" Link="RadioChannel.cs" />
+    <Compile Include="..\..\src\Audio\BiquadFilter.cs" Link="BiquadFilter.cs" />
+    <Compile Include="..\..\src\Audio\CvsdCodec.cs" Link="CvsdCodec.cs" />
+    <Compile Include="..\..\src\Config\PlayerDspConfig.cs" Link="PlayerDspConfig.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,310 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime.Tensors;
+
+namespace Sitrep.Tts
+{
+    public class TtsEngine : IDisposable
+    {
+        private readonly string _modelPath;
+        private readonly string _voicesPath;
+        private readonly string _espeakDir;
+        private InferenceSession _session;
+        private Dictionary<string, float[]> _voiceEmbeddings;
+        private bool _loaded;
+        private readonly object _lock = new();
+        private static readonly int EmbeddingDim = 256;
+        private static bool _espeakWarningLogged;
+
+        public TtsEngine(string modelPath, string voicesPath)
+        {
+            _modelPath = modelPath;
+            _voicesPath = voicesPath;
+            _espeakDir = Path.Combine(Path.GetDirectoryName(voicesPath) ?? ".", "espeak");
+        }
+
+        public bool IsLoaded => _loaded;
+
+        public void Load()
+        {
+            if (!File.Exists(_modelPath))
+                throw new FileNotFoundException("Model not found", _modelPath);
+            if (!File.Exists(_voicesPath))
+                throw new FileNotFoundException("Voices not found", _voicesPath);
+
+            var options = new SessionOptions();
+            options.EnableMemoryPattern = true;
+            options.InterOpNumThreads = 4;
+            options.IntraOpNumThreads = 4;
+
+            _session = new InferenceSession(_modelPath, options);
+            _voiceEmbeddings = LoadVoices(_voicesPath);
+            _loaded = true;
+        }
+
+        public float[] Synthesize(string text, string voice, float speed)
+        {
+            if (!_loaded) throw new InvalidOperationException("TTS not loaded");
+            if (string.IsNullOrEmpty(text)) return Array.Empty<float>();
+
+            lock (_lock)
+            {
+                var tokens = Tokenize(text);
+                if (tokens.Length == 0) return Array.Empty<float>();
+
+                if (!_voiceEmbeddings.TryGetValue(voice, out var style))
+                {
+                    if (_voiceEmbeddings.Count > 0)
+                        style = _voiceEmbeddings.First().Value;
+                    else
+                        return Array.Empty<float>();
+                }
+
+                return Infer(tokens, style, speed);
+            }
+        }
+
+        private float[] Infer(int[] tokens, float[] style, float speed)
+        {
+            var B = 1;
+            var T = tokens.Length;
+            var C = EmbeddingDim;
+
+            if (T > 510)
+            {
+                Array.Resize(ref tokens, 510);
+                T = 510;
+            }
+
+            var tokenTensor = new DenseTensor<long>(new[] { B, T + 2 });
+            var styleTensor = new DenseTensor<float>(new[] { B, C });
+            var speedTensor = new DenseTensor<float>(new[] { speed }, new[] { B });
+
+            for (int i = 0; i < T; i++)
+                tokenTensor[0, i + 1] = tokens[i] >= 0 ? tokens[i] : 4;
+
+            for (int j = 0; j < C; j++)
+                styleTensor[0, j] = style[j];
+
+            var inputs = new List<NamedOnnxValue>
+            {
+                NamedOnnxValue.CreateFromTensor("tokens", tokenTensor),
+                NamedOnnxValue.CreateFromTensor("style", styleTensor),
+                NamedOnnxValue.CreateFromTensor("speed", speedTensor),
+            };
+
+            using var results = _session.Run(inputs);
+            var output = results[0].AsTensor<float>();
+            var samples = new float[output.Length];
+            for (int i = 0; i < output.Length; i++)
+                samples[i] = output[i];
+            return samples;
+        }
+
+        private int[] Tokenize(string text)
+        {
+            var phonemes = Phonemize(text);
+            var tokens = new List<int>();
+            foreach (char c in phonemes)
+            {
+                if (Vocab.TryGetValue(c, out var id))
+                    tokens.Add(id);
+            }
+            return tokens.ToArray();
+        }
+
+        private string Phonemize(string text)
+        {
+            text = PreprocessText(text);
+            if (string.IsNullOrWhiteSpace(text)) return "";
+
+            try
+            {
+                return PhonemizeWithEspeak(text);
+            }
+            catch (Exception ex)
+            {
+                if (!_espeakWarningLogged)
+                {
+                    _espeakWarningLogged = true;
+                    Console.Error.WriteLine($"[SITREP] espeak-ng phonemization failed: {ex.Message}. " +
+                        "TTS synthesis disabled until espeak-ng is installed at %APPDATA%/sitrep/espeak/.");
+                }
+                return "";
+            }
+        }
+
+        private string PhonemizeWithEspeak(string text)
+        {
+            var espeakPath = FindEspeakBinary();
+            if (espeakPath == null)
+                throw new FileNotFoundException("espeak-ng not found");
+
+            var espeakDir = Path.GetDirectoryName(espeakPath);
+            var dataPath = Path.Combine(espeakDir, "espeak-ng-data");
+            if (!Directory.Exists(dataPath))
+                dataPath = _espeakDir;
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = espeakPath,
+                Arguments = "--ipa=3 -b 1 -q -v en-us --stdin",
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                StandardOutputEncoding = Encoding.UTF8
+            };
+
+            if (Directory.Exists(dataPath))
+                psi.EnvironmentVariables["ESPEAK_DATA_PATH"] = dataPath;
+
+            using var process = new Process { StartInfo = psi };
+            process.Start();
+            var inputBytes = Encoding.UTF8.GetBytes(text);
+            process.StandardInput.BaseStream.Write(inputBytes, 0, inputBytes.Length);
+            process.StandardInput.Close();
+            var output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit(5000);
+
+            return output.Replace("\r\n", "\n").Trim();
+        }
+
+        private string FindEspeakBinary()
+        {
+            var assemblyDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+            var candidates = new[]
+            {
+                Path.Combine(_espeakDir, "espeak-ng.exe"),
+                Path.Combine(_espeakDir, "espeak-ng"),
+                Path.Combine(assemblyDir, "espeak", "espeak-ng.exe"),
+                "espeak-ng.exe",
+                "espeak-ng",
+            };
+
+            foreach (var candidate in candidates)
+            {
+                try
+                {
+                    if (Path.IsPathRooted(candidate))
+                    {
+                        if (File.Exists(candidate)) return candidate;
+                    }
+                    else
+                    {
+                        var found = (new[] { ".exe", "" })
+                            .Select(ext => Path.Combine(Environment.CurrentDirectory, candidate + ext))
+                            .Concat((Environment.GetEnvironmentVariable("PATH") ?? "")
+                                .Split(Path.PathSeparator)
+                                .SelectMany(dir => new[] { ".exe", "" }
+                                    .Select(ext => Path.Combine(dir.Trim(), candidate + ext))))
+                            .FirstOrDefault(File.Exists);
+                        if (found != null) return found;
+                    }
+                }
+                catch { }
+            }
+
+            return null;
+        }
+
+        private static string PreprocessText(string text)
+        {
+            text = text.Replace("\r\n", "\n");
+            text = Regex.Replace(text, @"\s+", " ");
+            text = Regex.Replace(text, @"(\d)(\.)(\d+)", m => $"{m.Groups[1]} point {string.Join(" ", m.Groups[3].Value.ToCharArray())}");
+            text = text.Replace("...", " …");
+            text = text.Trim();
+            return text;
+        }
+
+        private static Dictionary<string, float[]> LoadVoices(string voicesPath)
+        {
+            var result = new Dictionary<string, float[]>();
+
+            using var archive = ZipFile.OpenRead(voicesPath);
+            foreach (var entry in archive.Entries)
+            {
+                if (!entry.Name.EndsWith(".npy")) continue;
+
+                var voiceName = Path.GetFileNameWithoutExtension(entry.Name);
+                using var stream = entry.Open();
+                var features = ReadNpyFloatArray(stream);
+                result[voiceName] = features;
+            }
+
+            return result;
+        }
+
+        private static float[] ReadNpyFloatArray(Stream stream)
+        {
+            using var reader = new BinaryReader(stream);
+            var magic = reader.ReadBytes(6);
+            if (magic[0] != (byte)'\x93' || magic[1] != (byte)'N' || magic[2] != (byte)'U' ||
+                magic[3] != (byte)'M' || magic[4] != (byte)'P' || magic[5] != (byte)'Y')
+                throw new InvalidDataException("Not a valid .npy file");
+
+            var majorVersion = reader.ReadByte();
+            var minorVersion = reader.ReadByte();
+            var headerLen = majorVersion == 1
+                ? reader.ReadUInt16()
+                : reader.ReadUInt32();
+
+            var headerBytes = reader.ReadBytes((int)headerLen);
+            var header = Encoding.ASCII.GetString(headerBytes);
+
+            var shapeMatch = Regex.Match(header, @"'shape':\s*\((\d+)(?:,\s*(\d+))?(?:,\s*(\d+))?");
+            int totalElements = 1;
+            for (int i = 1; i <= 3; i++)
+            {
+                if (shapeMatch.Groups[i].Success)
+                    totalElements *= int.Parse(shapeMatch.Groups[i].Value);
+            }
+
+            var floatBytes = new byte[totalElements * 4];
+            reader.Read(floatBytes, 0, floatBytes.Length);
+
+            var result = new float[totalElements];
+            Buffer.BlockCopy(floatBytes, 0, result, 0, floatBytes.Length);
+            return result;
+        }
+
+        private static readonly Dictionary<char, int> Vocab = new()
+        {
+            ['\n'] = -1, ['$'] = 0, [';'] = 1, [':'] = 2, [','] = 3, ['.'] = 4, ['!'] = 5,
+            ['?'] = 6, ['¡'] = 7, ['¿'] = 8, ['—'] = 9, ['…'] = 10, ['\"'] = 11, ['('] = 12,
+            [')'] = 13, ['"'] = 11,
+            ['\u0303'] = 17, ['ʣ'] = 18, ['ʥ'] = 19, ['ʦ'] = 20, ['ʨ'] = 21, ['ᵝ'] = 22,
+            ['\uAB67'] = 23, ['A'] = 24, ['I'] = 25, ['O'] = 31, ['Q'] = 33, ['S'] = 35,
+            ['T'] = 36, ['W'] = 39, ['Y'] = 41, ['ᵊ'] = 42, ['a'] = 43, ['b'] = 44, ['c'] = 45,
+            ['d'] = 46, ['e'] = 47, ['f'] = 48, ['h'] = 50, ['i'] = 51, ['j'] = 52, ['k'] = 53,
+            ['l'] = 54, ['m'] = 55, ['n'] = 56, ['o'] = 57, ['p'] = 58, ['q'] = 59, ['r'] = 60,
+            ['s'] = 61, ['t'] = 62, ['u'] = 63, ['v'] = 64, ['w'] = 65, ['x'] = 66, ['y'] = 67,
+            ['z'] = 68, ['ɑ'] = 69, ['ɐ'] = 70, ['ɒ'] = 71, ['æ'] = 72, ['β'] = 75, ['ɔ'] = 76,
+            ['ɕ'] = 77, ['ç'] = 78, ['ɖ'] = 80, ['ð'] = 81, ['ʤ'] = 82, ['ə'] = 83, ['ɚ'] = 85,
+            ['ɛ'] = 86, ['ɜ'] = 87, ['ɟ'] = 90, ['ɡ'] = 92, ['ɥ'] = 99, ['ɨ'] = 101, ['ɪ'] = 102,
+            ['ʝ'] = 103, ['ɯ'] = 110, ['ɰ'] = 111, ['ŋ'] = 112, ['ɳ'] = 113, ['ɲ'] = 114,
+            ['ɴ'] = 115, ['ø'] = 116, ['ɸ'] = 118, ['θ'] = 119, ['œ'] = 120, ['ɹ'] = 123,
+            ['ɾ'] = 125, ['ɻ'] = 126, ['ʁ'] = 128, ['ɽ'] = 129, ['ʂ'] = 130, ['ʃ'] = 131,
+            ['ʈ'] = 132, ['ʧ'] = 133, ['ʊ'] = 135, ['ʋ'] = 136, ['ʌ'] = 138, ['ɣ'] = 139,
+            ['ɤ'] = 140, ['χ'] = 142, ['ʎ'] = 143, ['ʒ'] = 147, ['ʔ'] = 148, ['ˈ'] = 156,
+            ['ˌ'] = 157, ['ː'] = 158, ['ʰ'] = 162, ['ʲ'] = 164, ['↓'] = 169, ['→'] = 171,
+            ['↗'] = 172, ['↘'] = 173, ['ᵻ'] = 177
+        };
+
+        public void Dispose()
+        {
+            _session?.Dispose();
+            _session = null;
+            _loaded = false;
+        }
+    }
+}

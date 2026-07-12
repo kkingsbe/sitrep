@@ -1,0 +1,68 @@
+# SITREP Architecture
+
+SITREP is a BepInEx plugin for Nuclear Option that reads in-game chat aloud via Kokoro TTS, with an optional radio DSP effect and a cockpit/HUD uGUI chat overlay + IMGUI settings panel. Everything runs in-process inside Unity Mono — no external backend, no IPC, no installer.
+
+## Data Flow
+
+```
+Game (Nuclear Option)
+  ↓ Harmony patch (SitrepPlugin.cs → ChatManager)
+  ↓ Direct method interception
+  ↓
+MessageQueue (background thread)
+  ↓ Per-player voice/DSP lookup, blacklist filtering
+  ↓
+TtsEngine (Microsoft.ML.OnnxRuntime + Kokoro model)
+  ↓ float[] samples at 24 kHz
+  ↓
+AudioPlayer (NAudio → WaveOutEvent)
+  ↓ RadioChannel DSP chain (optional)
+  ↓
+Speaker/headphones
+```
+
+1. **Plugin** (`SitrepPlugin.cs`): BepInEx plugin Harmony-patches `ChatManager` to intercept chat messages in-memory.
+2. **MessageQueue** (`src/Core/MessageQueue.cs`): Background thread applies the blacklist filter and per-player voice/DSP overrides, then enqueues TTS synthesis jobs.
+3. **TtsEngine** (`src/Tts/TtsEngine.cs`): Kokoro ONNX pipeline — loads voice embeddings from a ZIP of NPY files, phonemizes text via an espeak-ng subprocess, runs `session.Run()` inference, and returns `float[]` at 24 kHz.
+4. **Audio** (`src/Audio/AudioPlayer.cs`): NAudio `WaveOutEvent` playback. `RadioChannel.cs` provides the multi-stage radio DSP chain.
+5. **Config** (`src/Config/AppConfig.cs`): JSON persistence at `%APPDATA%/sitrep/config.json`.
+6. **Download** (`src/Download/ModelDownloader.cs`): Downloads TTS model files from GitHub releases with progress callbacks.
+7. **UI**: uGUI `ChatOverlay` (in-game chat log canvas) + IMGUI `SettingsPanel` (voice/speed/volume/DSP controls).
+
+## Component Layout
+
+| Path | Role |
+|------|------|
+| `plugin/SitrepPlugin.cs` | Plugin entry point, `[BepInPlugin]`, Harmony setup |
+| `plugin/src/MyPluginInfo.cs` | Assembly metadata (replaces `BepInEx.PluginInfoProps`) |
+| `plugin/src/Audio/AudioPlayer.cs` | `WaveOutEvent` wrapper with volume control |
+| `plugin/src/Audio/BiquadFilter.cs` | HP/LP/BP/Peaking biquad IIR filter |
+| `plugin/src/Audio/CvsdCodec.cs` | 16 kbps CVSD bitcrush emulation |
+| `plugin/src/Audio/RadioChannel.cs` | Full DSP chain |
+| `plugin/src/Config/AppConfig.cs` | JSON-serialized config model |
+| `plugin/src/Config/PlayerDspConfig.cs` | Per-player DSP override model |
+| `plugin/src/Core/MessageQueue.cs` | TTS job queue + background processing loop |
+| `plugin/src/Core/VoiceResolver.cs` | Per-player voice/DSP override resolution + DJB2 hash seeding |
+| `plugin/src/Download/ModelDownloader.cs` | Streaming GitHub release downloader |
+| `plugin/src/Tts/TtsEngine.cs` | Kokoro ONNX pipeline + espeak-ng phonemizer |
+| `plugin/src/Tts/VoiceMetadata.cs` | 28 hardcoded voice definitions |
+| `plugin/src/Ui/ChatOverlay.cs` | uGUI cockpit/HUD chat log overlay (max 200 entries, auto-scroll) |
+| `plugin/src/Ui/SettingsPanel.cs` | IMGUI settings window with all config controls |
+| `plugin/test/TtsTest/` | Standalone TTS + DSP test harness (links plugin sources) |
+
+## Audio DSP Chain
+
+`RadioChannel.ProcessBuffer()` runs each sample through:
+
+1. **Highpass** (300 Hz biquad) — removes low-end rumble
+2. **Compressor/AGC** — envelope follower, threshold 0.08, ratio 8:1, +2× makeup gain
+3. **Soft-clip saturation** — exponential waveshaper
+4. **Lowpass** (3 kHz biquad) + **resonant peak** (2.3 kHz peaking, +5 dB)
+5. **Noise / hum / flutter / dropouts / crackle** — modulated by `signal_quality` (0.0–1.0)
+6. **CVSD bitcrush** — 16 kbps 1-bit delta-sigma encoding
+
+Per-player deterministic DSP variation via `hash_player_name()` (DJB2) → `seed_f32()`. Wet/dry mix via `dsp_depth`.
+
+## Why no external backend?
+
+Historically SITREP shipped as a Rust/Tauri v2 desktop app that communicated with a separate BepInEx plugin over a named pipe. The current DLL-only architecture hooks directly via Harmony inside the game process, eliminating IPC, a separate binary, and installer/update infrastructure. See `git log` for the full conversion history.

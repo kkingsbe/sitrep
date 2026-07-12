@@ -1,37 +1,23 @@
-# Rust build artifacts
-target/
+# BepInEx plugin build output
+plugin/bin/
+plugin/obj/
 
-# dependencies (bun install)
-node_modules
+# User-local MSBuild overrides (per-machine game path)
+plugin/Directory.Build.user.props
+plugin/*.user.props
 
-# output
-out
-dist
-*.tgz
+# .NET
+*.user
+.vs/
 
-# code coverage
-coverage
-*.lcov
+# IDE
+.idea/
+.vscode/
 
-# logs
-logs
-_.log
-report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
+# Test harness build output
+plugin/test/*/bin/
+plugin/test/*/obj/
 
-# dotenv environment variable files
-.env
-.env.development.local
-.env.test.local
-.env.production.local
-.env.local
-
-# caches
-.eslintcache
-.cache
-*.tsbuildinfo
-
-# IntelliJ based IDEs
-.idea
-
-# Finder (MacOS) folder config
+# OS
 .DS_Store
+Thumbs.db
