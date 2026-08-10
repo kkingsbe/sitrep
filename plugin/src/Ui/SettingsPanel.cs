@@ -391,8 +391,19 @@ namespace Sitrep.Ui
             searchRt.anchorMin = new Vector2(0, 1);
             searchRt.anchorMax = new Vector2(1, 1);
             searchRt.pivot = new Vector2(0.5f, 1);
-            searchRt.sizeDelta = new Vector2(-16, 26);
-            searchRt.anchoredPosition = new Vector2(0, -8);
+            searchRt.sizeDelta = Vector2.zero;
+            searchRt.offsetMin = new Vector2(8, -34);
+            searchRt.offsetMax = new Vector2(-36, -8);
+
+            var clearBtn = UiFactory.CreateButton(leftPane.transform, "SearchClear", "X",
+                () => { search.text = ""; }, fontSize: 10, bold: true,
+                bgColor: UiColors.BgInset, textColor: UiColors.TextMuted);
+            var clearRt = UiFactory.Rect(clearBtn.gameObject);
+            clearRt.anchorMin = new Vector2(1, 1);
+            clearRt.anchorMax = new Vector2(1, 1);
+            clearRt.pivot = new Vector2(1, 1);
+            clearRt.sizeDelta = new Vector2(24, 26);
+            clearRt.anchoredPosition = new Vector2(-8, -8);
 
             // filter row
             var filterGo = UiFactory.CreateObject("Filters", leftPane.transform);
@@ -409,14 +420,14 @@ namespace Sitrep.Ui
             filterHlg.childControlWidth = true;
             filterHlg.childControlHeight = true;
 
-            var filterNames = new[] { "ALL", "FAV", "F", "M" };
+            var filterNames = new[] { "ALL", "FAV", "FEMALE", "MALE" };
             _filterButtons = new Button[filterNames.Length];
             for (int i = 0; i < filterNames.Length; i++)
             {
                 int idx = i;
                 var btn = UiFactory.CreateButton(filterGo.transform, "Filter_" + filterNames[i],
                     filterNames[i], () => SetVoiceFilter((VoiceFilter)idx),
-                    fontSize: 9, bold: true);
+                    fontSize: 8, bold: true);
                 var le = btn.gameObject.AddComponent<LayoutElement>();
                 le.flexibleWidth = 1;
                 _filterButtons[i] = btn;
@@ -471,6 +482,11 @@ namespace Sitrep.Ui
                 }));
             AddLayout(autoToggle.gameObject, preferredHeight: 22);
 
+            var autoSub = UiFactory.CreateLabel(rightPane.transform, "AutoAssignSub",
+                "Gives each player without an override a random voice.", 9,
+                UiColors.TextMuted, TextAlignmentOptions.Left);
+            AddLayout(autoSub.gameObject, preferredHeight: 12);
+
             _speedSlider = UiFactory.CreateSliderRow(rightPane.transform, "SpeedRow", "Speed",
                 0.5f, 2f, _config.Speed,
                 new UnityEngine.Events.UnityAction<float>(val =>
@@ -479,7 +495,7 @@ namespace Sitrep.Ui
                     MarkDirty();
                 }),
                 f => $"x{f:0.00}");
-            AddLayout(_speedSlider.Slider.transform.parent.gameObject, preferredHeight: 32);
+            AddLayout(_speedSlider.Slider.transform.parent.gameObject, preferredHeight: 44);
 
             _volumeSlider = UiFactory.CreateSliderRow(rightPane.transform, "VolumeRow", "Volume",
                 0f, 10f, _config.Volume,
@@ -489,7 +505,14 @@ namespace Sitrep.Ui
                     MarkDirty();
                 }),
                 f => f.ToString("0.00"));
-            AddLayout(_volumeSlider.Slider.transform.parent.gameObject, preferredHeight: 32);
+            AddLayout(_volumeSlider.Slider.transform.parent.gameObject, preferredHeight: 44);
+
+            // favourite toggle for the currently selected voice
+            var favBtn = UiFactory.CreateButton(rightPane.transform, "FavVoice", "ADD TO FAVORITES",
+                () => ToggleFavorite(_config.SelectedVoice), fontSize: 10, bold: true,
+                bgColor: UiColors.BgInset, textColor: UiColors.TextSecondary);
+            AddLayout(favBtn.gameObject, preferredHeight: 24);
+            _favVoiceLabel = favBtn.GetComponentInChildren<TextMeshProUGUI>();
 
             // Preview buttons: excluded from the pane's VerticalLayoutGroup and
             // anchored to the pane bottom directly. The flexible-spacer approach
@@ -543,7 +566,8 @@ namespace Sitrep.Ui
                 bool active = (int)_voiceFilter == i;
                 var btn = _filterButtons[i];
                 var cb = btn.colors;
-                cb.normalColor = active ? UiColors.BorderPanel : UiColors.BgInset;
+                // green selection tint for active state; purple is reserved for primary actions
+                cb.normalColor = active ? UiColors.SelectionBg : UiColors.BgInset;
                 cb.selectedColor = cb.normalColor;
                 btn.colors = cb;
                 var tmp = btn.GetComponentInChildren<TextMeshProUGUI>();
@@ -661,8 +685,8 @@ namespace Sitrep.Ui
             nameRt.offsetMin = new Vector2(StarWidth + 6, 0);
             nameRt.offsetMax = new Vector2(-(PreviewWidth + 6), 0);
 
-            // per-voice preview button
-            var prevBtn = UiFactory.CreateButton(rowGo.transform, "Preview", ">",
+            // per-voice preview button (speaker glyph: ">" read as drill-down, not playback)
+            var prevBtn = UiFactory.CreateButton(rowGo.transform, "Preview", "",
                 () => Preview(voiceId, null), fontSize: 12, bold: true,
                 bgColor: Color.clear, textColor: UiColors.TextSecondary);
             var prevCb = prevBtn.colors;
@@ -676,6 +700,18 @@ namespace Sitrep.Ui
             prevRt.pivot = new Vector2(1, 0.5f);
             prevRt.sizeDelta = new Vector2(PreviewWidth, 0);
             prevRt.anchoredPosition = new Vector2(-2, 0);
+
+            var iconGo = UiFactory.CreateObject("Icon", prevBtn.transform, typeof(RawImage));
+            var iconRt = UiFactory.Rect(iconGo);
+            iconRt.anchorMin = new Vector2(0.5f, 0.5f);
+            iconRt.anchorMax = new Vector2(0.5f, 0.5f);
+            iconRt.pivot = new Vector2(0.5f, 0.5f);
+            iconRt.sizeDelta = new Vector2(12, 12);
+            iconRt.anchoredPosition = Vector2.zero;
+            var icon = iconGo.GetComponent<RawImage>();
+            icon.texture = TextureFactory.CreateSpeakerTexture();
+            icon.color = UiColors.TextSecondary;
+            icon.raycastTarget = false;
 
             _voiceRows.Add(new VoiceRowRefs
             {
@@ -696,6 +732,7 @@ namespace Sitrep.Ui
 
         private void ToggleFavorite(string voiceId)
         {
+            if (string.IsNullOrEmpty(voiceId)) return;
             if (_config.FavoriteVoices.Contains(voiceId))
                 _config.FavoriteVoices.Remove(voiceId);
             else
@@ -715,6 +752,7 @@ namespace Sitrep.Ui
                             ? UiColors.HudAmber : UiColors.TextMuted;
                 }
             }
+            RefreshSelectedVoiceDetails();
         }
 
         private void RefreshVoiceRowHighlights()
@@ -742,6 +780,13 @@ namespace Sitrep.Ui
                 _selNameLabel.text = voice.Name;
                 string gender = voice.Gender == "F" ? "FEMALE" : voice.Gender == "M" ? "MALE" : voice.Gender;
                 _selMetaLabel.text = $"{voice.Id} · {gender}";
+            }
+
+            if (_favVoiceLabel != null)
+            {
+                bool isFav = _config.FavoriteVoices.Contains(_config.SelectedVoice);
+                _favVoiceLabel.text = isFav ? "REMOVE FROM FAVORITES" : "ADD TO FAVORITES";
+                _favVoiceLabel.color = isFav ? UiColors.HudAmber : UiColors.TextSecondary;
             }
         }
 
@@ -771,12 +816,17 @@ namespace Sitrep.Ui
                 }));
             AddLayout(radioToggle.gameObject, preferredHeight: 22);
 
+            var radioSub = UiFactory.CreateLabel(pane.transform, "RadioEffectSub",
+                "Applies radio DSP to all spoken chat.", 9,
+                UiColors.TextMuted, TextAlignmentOptions.Left);
+            AddLayout(radioSub.gameObject, preferredHeight: 12);
+
             var presetCaption = UiFactory.CreateLabel(pane.transform, "PresetCaption", "PRESETS",
                 10, UiColors.TextSecondary, TextAlignmentOptions.Left, FontStyles.Bold);
             AddLayout(presetCaption.gameObject, preferredHeight: 14);
 
             var presetRow = UiFactory.CreateObject("PresetRow", pane.transform);
-            AddLayout(presetRow, preferredHeight: 26);
+            AddLayout(presetRow, preferredHeight: 40);
             var presetHlg = presetRow.AddComponent<HorizontalLayoutGroup>();
             presetHlg.spacing = 6;
             presetHlg.childForceExpandWidth = true;
@@ -784,10 +834,10 @@ namespace Sitrep.Ui
             presetHlg.childControlWidth = true;
             presetHlg.childControlHeight = true;
 
-            AddPresetButton(presetRow.transform, "CLEAN", 1.0f, 0.0f);
-            AddPresetButton(presetRow.transform, "FIELD RADIO", 0.70f, 1.0f);
-            AddPresetButton(presetRow.transform, "DAMAGED", 0.35f, 1.0f);
-            AddPresetButton(presetRow.transform, "DEEP STATIC", 0.15f, 1.0f);
+            AddPresetCard(presetRow.transform, "CLEAN", "NO FX", 1.0f, 0.0f);
+            AddPresetCard(presetRow.transform, "FIELD RADIO", "CLEAR", 0.70f, 1.0f);
+            AddPresetCard(presetRow.transform, "DAMAGED", "DEGRADED", 0.35f, 1.0f);
+            AddPresetCard(presetRow.transform, "DEEP STATIC", "BARELY AUDIBLE", 0.15f, 1.0f);
 
             _qualitySlider = UiFactory.CreateSliderRow(pane.transform, "QualityRow", "Signal quality",
                 0f, 1f, _config.SignalQuality,
@@ -795,9 +845,10 @@ namespace Sitrep.Ui
                 {
                     _config.SignalQuality = val;
                     MarkDirty();
+                    RefreshPresetHighlight();
                 }),
                 f => f.ToString("0.00"));
-            AddLayout(_qualitySlider.Slider.transform.parent.gameObject, preferredHeight: 32);
+            ConstrainWidth(pane.transform, _qualitySlider.Slider.transform.parent.gameObject, 0.65f, 44);
 
             _depthSlider = UiFactory.CreateSliderRow(pane.transform, "DepthRow", "DSP depth",
                 0f, 1f, _config.DspDepth,
@@ -805,9 +856,10 @@ namespace Sitrep.Ui
                 {
                     _config.DspDepth = val;
                     MarkDirty();
+                    RefreshPresetHighlight();
                 }),
                 f => f.ToString("0.00"));
-            AddLayout(_depthSlider.Slider.transform.parent.gameObject, preferredHeight: 32);
+            ConstrainWidth(pane.transform, _depthSlider.Slider.transform.parent.gameObject, 0.65f, 44);
 
             var spacer = UiFactory.CreateObject("Spacer", pane.transform);
             spacer.AddComponent<LayoutElement>().flexibleHeight = 1;
@@ -816,13 +868,49 @@ namespace Sitrep.Ui
                 () => Preview(_config.SelectedVoice, true), fontSize: 11, bold: true,
                 bgColor: UiColors.BorderPanel, textColor: UiColors.HudGreen);
             AddLayout(previewBtn.gameObject, preferredHeight: 28);
+
+            RefreshPresetHighlight();
         }
 
-        private void AddPresetButton(Transform parent, string label, float quality, float depth)
+        private void AddPresetCard(Transform parent, string label, string desc, float quality, float depth)
         {
-            var btn = UiFactory.CreateButton(parent, "Preset_" + label, label,
-                () => ApplyRadioPreset(quality, depth), fontSize: 9, bold: true);
-            btn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1;
+            var go = UiFactory.CreateObject("Preset_" + label, parent, typeof(RawImage), typeof(Button));
+            var le = go.AddComponent<LayoutElement>();
+            le.flexibleWidth = 1;
+            var img = go.GetComponent<RawImage>();
+            img.texture = TextureFactory.CreatePanelBackground(64, 64, UiColors.BgInset, UiColors.BorderSubtle, 1f);
+
+            var btn = go.GetComponent<Button>();
+            btn.targetGraphic = img;
+            var cb = btn.colors;
+            cb.normalColor = Color.white;
+            cb.highlightedColor = new Color(0.8f, 1f, 0.9f);
+            cb.pressedColor = new Color(0.6f, 0.9f, 0.75f);
+            cb.fadeDuration = 0.08f;
+            btn.colors = cb;
+            btn.onClick.AddListener(new UnityEngine.Events.UnityAction(() => ApplyRadioPreset(quality, depth)));
+
+            var nameTmp = UiFactory.CreateLabel(go.transform, "Name", label, 9,
+                UiColors.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
+            var nameRt = UiFactory.Rect(nameTmp.gameObject);
+            nameRt.anchorMin = new Vector2(0, 0.5f);
+            nameRt.anchorMax = new Vector2(1, 1);
+            nameRt.offsetMin = new Vector2(2, 0);
+            nameRt.offsetMax = new Vector2(-2, -2);
+            nameTmp.enableWordWrapping = false;
+            nameTmp.overflowMode = TextOverflowModes.Ellipsis;
+
+            var descTmp = UiFactory.CreateLabel(go.transform, "Desc", desc, 7,
+                UiColors.TextMuted, TextAlignmentOptions.Center);
+            var descRt = UiFactory.Rect(descTmp.gameObject);
+            descRt.anchorMin = new Vector2(0, 0);
+            descRt.anchorMax = new Vector2(1, 0.5f);
+            descRt.offsetMin = new Vector2(2, 2);
+            descRt.offsetMax = new Vector2(-2, 0);
+            descTmp.enableWordWrapping = false;
+            descTmp.overflowMode = TextOverflowModes.Ellipsis;
+
+            _presets.Add(new PresetRefs { Quality = quality, Depth = depth, Background = img, Label = nameTmp });
         }
 
         private void ApplyRadioPreset(float quality, float depth)
@@ -832,30 +920,135 @@ namespace Sitrep.Ui
             _qualitySlider?.SetValue(quality, false);
             _depthSlider?.SetValue(depth, false);
             MarkDirty();
+            RefreshPresetHighlight();
+        }
+
+        /// <summary>Highlights the preset card matching the current slider values;
+        /// manual slider edits leave all cards unhighlighted (a "custom" state).</summary>
+        private void RefreshPresetHighlight()
+        {
+            foreach (var p in _presets)
+            {
+                bool active = Mathf.Abs(_config.SignalQuality - p.Quality) < 0.005f &&
+                              Mathf.Abs(_config.DspDepth - p.Depth) < 0.005f;
+                p.Background.texture = TextureFactory.CreatePanelBackground(64, 64,
+                    active ? UiColors.SelectionBg : UiColors.BgInset,
+                    active ? UiColors.HudGreenDim : UiColors.BorderSubtle, 1f);
+                p.Label.color = active ? UiColors.HudGreen : UiColors.TextPrimary;
+            }
         }
 
         // ---------------------------------------------------------------- players tab
 
         private void BuildPlayersTab(GameObject page)
         {
+            // header: add-player-by-name row
+            var headerRow = UiFactory.CreateObject("AddPlayerRow", page.transform);
+            var headerRt = UiFactory.Rect(headerRow);
+            headerRt.anchorMin = new Vector2(0, 1);
+            headerRt.anchorMax = new Vector2(1, 1);
+            headerRt.pivot = new Vector2(0.5f, 1);
+            headerRt.sizeDelta = new Vector2(0, 28);
+            headerRt.anchoredPosition = Vector2.zero;
+
+            _playerNameInput = UiFactory.CreateInputField(headerRow.transform, "PlayerName",
+                "Add player name...", null);
+            var inputRt = UiFactory.Rect(_playerNameInput.gameObject);
+            inputRt.anchorMin = new Vector2(0, 0);
+            inputRt.anchorMax = new Vector2(1, 1);
+            inputRt.offsetMin = Vector2.zero;
+            inputRt.offsetMax = new Vector2(-88, 0);
+
+            var muteBtn = UiFactory.CreateButton(headerRow.transform, "MutePlayerBtn", "MUTE",
+                AddMutedPlayer, fontSize: 10, bold: true,
+                bgColor: UiColors.BgInset, textColor: UiColors.HudAmber);
+            var muteRt = UiFactory.Rect(muteBtn.gameObject);
+            muteRt.anchorMin = new Vector2(1, 0);
+            muteRt.anchorMax = new Vector2(1, 1);
+            muteRt.pivot = new Vector2(1, 0.5f);
+            muteRt.sizeDelta = new Vector2(80, 0);
+            muteRt.anchoredPosition = Vector2.zero;
+
+            // scrollable override list
             var scroll = UiFactory.CreateScrollView(page.transform, "PlayersList",
-                out var content, spacing: 4f, padding: new RectOffset(0, 0, 0, 0),
+                out _playersContent, spacing: 4f, padding: new RectOffset(0, 0, 0, 0),
                 addScrollbar: true);
-            UiFactory.Fill(scroll.gameObject, 0, 0, 0, 0);
+            var scrollRt = UiFactory.Rect(scroll.gameObject);
+            scrollRt.anchorMin = Vector2.zero;
+            scrollRt.anchorMax = Vector2.one;
+            scrollRt.offsetMin = Vector2.zero;
+            scrollRt.offsetMax = new Vector2(0, -34);
+            _playersScrollGo = scroll.gameObject;
+
+            // centered empty state (separate from the scroll view so it can center
+            // vertically in the page instead of stacking at the top of the content)
+            var emptyGo = UiFactory.CreateObject("EmptyState", page.transform);
+            var emptyRt = UiFactory.Rect(emptyGo);
+            emptyRt.anchorMin = Vector2.zero;
+            emptyRt.anchorMax = Vector2.one;
+            emptyRt.offsetMin = Vector2.zero;
+            emptyRt.offsetMax = new Vector2(0, -34);
+            _playersEmptyGo = emptyGo;
+
+            var emptyTitle = UiFactory.CreateLabel(emptyGo.transform, "Title",
+                "NO PLAYER OVERRIDES", 13, UiColors.TextSecondary,
+                TextAlignmentOptions.Center, FontStyles.Bold);
+            var titleRt = UiFactory.Rect(emptyTitle.gameObject);
+            titleRt.anchorMin = new Vector2(0.5f, 0.5f);
+            titleRt.anchorMax = new Vector2(0.5f, 0.5f);
+            titleRt.pivot = new Vector2(0.5f, 1);
+            titleRt.sizeDelta = new Vector2(400, 18);
+            titleRt.anchoredPosition = new Vector2(0, 4);
+
+            var emptyHint = UiFactory.CreateLabel(emptyGo.transform, "Hint",
+                "Mute a player with the field above, or from the in-game chat overlay.\nPer-player voice and DSP overrides you configure will also appear here.",
+                10, UiColors.TextMuted, TextAlignmentOptions.Center);
+            emptyHint.enableWordWrapping = true;
+            var hintRt = UiFactory.Rect(emptyHint.gameObject);
+            hintRt.anchorMin = new Vector2(0.5f, 0.5f);
+            hintRt.anchorMax = new Vector2(0.5f, 0.5f);
+            hintRt.pivot = new Vector2(0.5f, 1);
+            hintRt.sizeDelta = new Vector2(420, 30);
+            hintRt.anchoredPosition = new Vector2(0, -18);
+
+            RebuildPlayers();
+        }
+
+        private void AddMutedPlayer()
+        {
+            string name = (_playerNameInput != null ? _playerNameInput.text : "").Trim();
+            if (name.Length == 0) return;
+            if (!_config.BlacklistedPlayers.Contains(name))
+            {
+                _config.BlacklistedPlayers.Add(name);
+                MarkDirty();
+            }
+            _playerNameInput.text = "";
+            RebuildPlayers();
+        }
+
+        private void RemovePlayer(string player)
+        {
+            _config.BlacklistedPlayers.Remove(player);
+            _config.PlayerVoiceOverrides.Remove(player);
+            _config.PlayerDspOverrides.Remove(player);
+            MarkDirty();
+            RebuildPlayers();
+        }
+
+        private void RebuildPlayers()
+        {
+            foreach (Transform child in _playersContent)
+                Object.Destroy(child.gameObject);
 
             var players = CollectConfiguredPlayers();
-            if (players.Count == 0)
-            {
-                var empty = UiFactory.CreateLabel(content, "EmptyState",
-                    "No player overrides configured.\nMuted players and per-player voice / DSP overrides will appear here.",
-                    11, UiColors.TextMuted, TextAlignmentOptions.Center);
-                empty.enableWordWrapping = true;
-                AddLayout(empty.gameObject, preferredHeight: 80);
-                return;
-            }
+            bool empty = players.Count == 0;
+            _playersEmptyGo.SetActive(empty);
+            _playersScrollGo.SetActive(!empty);
 
-            foreach (var player in players)
-                BuildPlayerRow(content, player);
+            if (!empty)
+                foreach (var player in players)
+                    BuildPlayerRow(_playersContent, player);
         }
 
         private List<string> CollectConfiguredPlayers()
@@ -879,7 +1072,7 @@ namespace Sitrep.Ui
             nameRt.anchorMin = new Vector2(0, 0.5f);
             nameRt.anchorMax = new Vector2(1, 1);
             nameRt.offsetMin = new Vector2(10, 0);
-            nameRt.offsetMax = new Vector2(-10, -2);
+            nameRt.offsetMax = new Vector2(-38, -2);
 
             var parts = new List<string>();
             var secHex = UiColors.TextSecondary.ToHex();
@@ -899,7 +1092,19 @@ namespace Sitrep.Ui
             metaRt.anchorMin = new Vector2(0, 0);
             metaRt.anchorMax = new Vector2(1, 0.5f);
             metaRt.offsetMin = new Vector2(10, 2);
-            metaRt.offsetMax = new Vector2(-10, 0);
+            metaRt.offsetMax = new Vector2(-38, 0);
+
+            // remove clears every override for this player
+            string captured = player;
+            var removeBtn = UiFactory.CreateButton(row.transform, "Remove", "X",
+                () => RemovePlayer(captured), fontSize: 10, bold: true,
+                bgColor: Color.clear, textColor: UiColors.TextMuted);
+            var removeRt = UiFactory.Rect(removeBtn.gameObject);
+            removeRt.anchorMin = new Vector2(1, 0.5f);
+            removeRt.anchorMax = new Vector2(1, 0.5f);
+            removeRt.pivot = new Vector2(1, 0.5f);
+            removeRt.sizeDelta = new Vector2(24, 24);
+            removeRt.anchoredPosition = new Vector2(-6, 0);
         }
 
         // ---------------------------------------------------------------- overlay tab
@@ -967,6 +1172,25 @@ namespace Sitrep.Ui
             if (preferredHeight >= 0f)
                 le.preferredHeight = preferredHeight;
             return le;
+        }
+
+        /// <summary>Wraps a control in a horizontal row that occupies only a fraction of the
+        /// parent width, keeping slider columns consistent across tabs.</summary>
+        private static void ConstrainWidth(Transform parent, GameObject child, float fraction, float height)
+        {
+            var row = UiFactory.CreateObject(child.name + "_C", parent);
+            AddLayout(row, preferredHeight: height);
+            var hlg = row.AddComponent<HorizontalLayoutGroup>();
+            hlg.spacing = 0;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = true;
+            child.transform.SetParent(row.transform, false);
+            var childLe = child.GetComponent<LayoutElement>() ?? child.AddComponent<LayoutElement>();
+            childLe.flexibleWidth = fraction;
+            var spacer = UiFactory.CreateObject("Spacer", row.transform);
+            spacer.AddComponent<LayoutElement>().flexibleWidth = 1f - fraction;
         }
 
         private void SelectTab(Tab tab)
