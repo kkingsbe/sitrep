@@ -42,11 +42,19 @@ namespace Sitrep.Ui
             return rt;
         }
 
-        public static RawImage CreatePanelRaw(Transform parent, string name, Color bgColor, Color borderColor, float borderWidth = 1f)
+        /// <summary>
+        /// Panel with a fixed-width frame. Uses a 9-slice sprite
+        /// (Image.Type.Sliced, PPU = 1) so the border is exactly borderPx
+        /// canvas units at any panel size — a stretched RawImage frame grows
+        /// with the rect and can overrun the content padding.
+        /// </summary>
+        public static Image CreatePanel(Transform parent, string name, Color bgColor, Color borderColor, int borderPx = 1)
         {
-            var go = CreateObject(name, parent, typeof(RawImage));
-            var img = go.GetComponent<RawImage>();
-            img.texture = TextureFactory.CreatePanelBackground(64, 64, bgColor, borderColor, borderWidth);
+            var go = CreateObject(name, parent, typeof(Image));
+            var img = go.GetComponent<Image>();
+            img.sprite = TextureFactory.CreateFramedSprite(bgColor, borderColor, borderPx);
+            img.type = Image.Type.Sliced;
+            img.pixelsPerUnitMultiplier = TextureFactory.FramedPpuMultiplier;
             img.color = Color.white;
             return img;
         }
@@ -126,16 +134,19 @@ namespace Sitrep.Ui
             if (onChanged != null)
                 toggle.onValueChanged.AddListener(onChanged);
 
-            var boxGo = CreateObject("Box", go.transform, typeof(RawImage));
+            var boxGo = CreateObject("Box", go.transform, typeof(Image));
             var boxRt = Rect(boxGo);
             boxRt.anchorMin = new Vector2(0, 0.5f);
             boxRt.anchorMax = new Vector2(0, 0.5f);
             boxRt.pivot = new Vector2(0, 0.5f);
             boxRt.sizeDelta = new Vector2(boxSize, boxSize);
             boxRt.anchoredPosition = Vector2.zero;
-            var boxImg = boxGo.GetComponent<RawImage>();
-            // bordered box: a flat dark square is nearly invisible when unchecked
-            boxImg.texture = TextureFactory.CreatePanelBackground(24, 24, UiColors.BgInset, UiColors.HudGreenDim, 2f);
+            var boxImg = boxGo.GetComponent<Image>();
+            // bordered box: a flat dark square is nearly invisible when unchecked;
+            // sliced sprite keeps the frame at a constant 2 units on the small box
+            boxImg.sprite = TextureFactory.CreateFramedSprite(UiColors.BgInset, UiColors.HudGreenDim, 2);
+            boxImg.type = Image.Type.Sliced;
+            boxImg.pixelsPerUnitMultiplier = TextureFactory.FramedPpuMultiplier;
             boxImg.color = Color.white;
             toggle.targetGraphic = boxImg;
             var cb = toggle.colors;
@@ -325,7 +336,12 @@ namespace Sitrep.Ui
         {
             var go = CreateObject(name, parent, typeof(Image), typeof(TMP_InputField));
             var bg = go.GetComponent<Image>();
-            bg.color = UiColors.BgInset;
+            // Visible bezel so the field reads as editable, not as a plain readout;
+            // sliced sprite keeps the frame at 2 canvas units regardless of field size
+            bg.sprite = TextureFactory.CreateFramedSprite(UiColors.BgInset, UiColors.BorderPanel);
+            bg.type = Image.Type.Sliced;
+            bg.pixelsPerUnitMultiplier = TextureFactory.FramedPpuMultiplier;
+            bg.color = Color.white;
 
             var textAreaGo = CreateObject("Text Area", go.transform, typeof(RectMask2D));
             var textAreaRt = Rect(textAreaGo);
@@ -367,9 +383,12 @@ namespace Sitrep.Ui
             bool addScrollbar = false)
         {
             var scrollGo = CreateObject(name, parent, typeof(ScrollRect));
-            var viewportGo = CreateObject("Viewport", scrollGo.transform, typeof(RectMask2D));
+            var viewportGo = CreateObject("Viewport", scrollGo.transform, typeof(RectMask2D), typeof(Image));
             Fill(viewportGo, 0, 0, 0, 0);
             viewportGo.GetComponent<RectMask2D>().padding = Vector4.zero;
+            var vpImage = viewportGo.GetComponent<Image>();
+            vpImage.color = Color.clear;
+            vpImage.raycastTarget = true;
 
             var contentGo = CreateObject("Content", viewportGo.transform);
             content = Rect(contentGo);

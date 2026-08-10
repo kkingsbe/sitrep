@@ -86,7 +86,7 @@ namespace Sitrep.Ui
         {
             public float Quality;
             public float Depth;
-            public RawImage Background;
+            public Image Background;
             public TextMeshProUGUI Label;
         }
 
@@ -132,7 +132,9 @@ namespace Sitrep.Ui
             rootRt.offsetMax = Vector2.zero;
 
             // main panel
-            var panelImg = UiFactory.CreatePanelRaw(_root.transform, "Panel", UiColors.BgPanel, UiColors.BorderPanel, 2f);
+            // main panel — 9-slice frame: border stays exactly 3 canvas units
+            // at any size, so it can never stretch into the 10-unit padding
+            var panelImg = UiFactory.CreatePanel(_root.transform, "Panel", UiColors.BgPanel, UiColors.BorderPanel, 3);
             _panelRt = panelImg.rectTransform;
             _panelRt.anchorMin = new Vector2(0.5f, 0.5f);
             _panelRt.anchorMax = new Vector2(0.5f, 0.5f);
@@ -376,8 +378,8 @@ namespace Sitrep.Ui
         private void BuildVoiceTab(GameObject page)
         {
             // left pane: search + filters + voice list
-            var leftPane = UiFactory.CreatePanelRaw(page.transform, "VoiceListPane",
-                UiColors.BgPanelRaised, UiColors.BorderSubtle, 1f);
+            var leftPane = UiFactory.CreatePanel(page.transform, "VoiceListPane",
+                UiColors.BgPanelRaised, UiColors.BorderSubtle, 1);
             var lrt = leftPane.rectTransform;
             lrt.anchorMin = Vector2.zero;
             lrt.anchorMax = new Vector2(0, 1);
@@ -441,8 +443,8 @@ namespace Sitrep.Ui
             UiFactory.Fill(_voiceScroll.gameObject, 6, 6, 6, 68);
 
             // right pane: selected voice details + playback controls
-            var rightPane = UiFactory.CreatePanelRaw(page.transform, "VoiceDetailPane",
-                UiColors.BgPanelRaised, UiColors.BorderSubtle, 1f);
+            var rightPane = UiFactory.CreatePanel(page.transform, "VoiceDetailPane",
+                UiColors.BgPanelRaised, UiColors.BorderSubtle, 1);
             var rrt = rightPane.rectTransform;
             rrt.anchorMin = Vector2.zero;
             rrt.anchorMax = Vector2.one;
@@ -794,8 +796,8 @@ namespace Sitrep.Ui
 
         private void BuildRadioTab(GameObject page)
         {
-            var pane = UiFactory.CreatePanelRaw(page.transform, "RadioPane",
-                UiColors.BgPanelRaised, UiColors.BorderSubtle, 1f);
+            var pane = UiFactory.CreatePanel(page.transform, "RadioPane",
+                UiColors.BgPanelRaised, UiColors.BorderSubtle, 1);
             UiFactory.Fill(pane.gameObject, 0, 0, 0, 0);
 
             var vlg = pane.gameObject.AddComponent<VerticalLayoutGroup>();
@@ -874,11 +876,13 @@ namespace Sitrep.Ui
 
         private void AddPresetCard(Transform parent, string label, string desc, float quality, float depth)
         {
-            var go = UiFactory.CreateObject("Preset_" + label, parent, typeof(RawImage), typeof(Button));
+            var go = UiFactory.CreateObject("Preset_" + label, parent, typeof(Image), typeof(Button));
             var le = go.AddComponent<LayoutElement>();
             le.flexibleWidth = 1;
-            var img = go.GetComponent<RawImage>();
-            img.texture = TextureFactory.CreatePanelBackground(64, 64, UiColors.BgInset, UiColors.BorderSubtle, 1f);
+            var img = go.GetComponent<Image>();
+            img.sprite = TextureFactory.CreateFramedSprite(UiColors.BgInset, UiColors.BorderSubtle, 1);
+            img.type = Image.Type.Sliced;
+            img.pixelsPerUnitMultiplier = TextureFactory.FramedPpuMultiplier;
 
             var btn = go.GetComponent<Button>();
             btn.targetGraphic = img;
@@ -931,9 +935,9 @@ namespace Sitrep.Ui
             {
                 bool active = Mathf.Abs(_config.SignalQuality - p.Quality) < 0.005f &&
                               Mathf.Abs(_config.DspDepth - p.Depth) < 0.005f;
-                p.Background.texture = TextureFactory.CreatePanelBackground(64, 64,
+                p.Background.sprite = TextureFactory.CreateFramedSprite(
                     active ? UiColors.SelectionBg : UiColors.BgInset,
-                    active ? UiColors.HudGreenDim : UiColors.BorderSubtle, 1f);
+                    active ? UiColors.HudGreenDim : UiColors.BorderSubtle, 1);
                 p.Label.color = active ? UiColors.HudGreen : UiColors.TextPrimary;
             }
         }
@@ -1062,8 +1066,8 @@ namespace Sitrep.Ui
 
         private void BuildPlayerRow(RectTransform content, string player)
         {
-            var row = UiFactory.CreatePanelRaw(content, "Player_" + player,
-                UiColors.BgPanelRaised, UiColors.BorderSubtle, 1f);
+            var row = UiFactory.CreatePanel(content, "Player_" + player,
+                UiColors.BgPanelRaised, UiColors.BorderSubtle, 1);
             AddLayout(row.gameObject, preferredHeight: 42);
 
             var nameTmp = UiFactory.CreateLabel(row.transform, "Name", player,
@@ -1111,8 +1115,8 @@ namespace Sitrep.Ui
 
         private void BuildOverlayTab(GameObject page)
         {
-            var pane = UiFactory.CreatePanelRaw(page.transform, "OverlayPane",
-                UiColors.BgPanelRaised, UiColors.BorderSubtle, 1f);
+            var pane = UiFactory.CreatePanel(page.transform, "OverlayPane",
+                UiColors.BgPanelRaised, UiColors.BorderSubtle, 1);
             UiFactory.Fill(pane.gameObject, 0, 0, 0, 0);
 
             var vlg = pane.gameObject.AddComponent<VerticalLayoutGroup>();
@@ -1134,6 +1138,11 @@ namespace Sitrep.Ui
                 }));
             AddLayout(overlayToggle.gameObject, preferredHeight: 22);
 
+            var overlaySub = UiFactory.CreateLabel(pane.transform, "ChatOverlaySub",
+                "Shows incoming chat messages in the cockpit HUD.", 9,
+                UiColors.TextMuted, TextAlignmentOptions.Left);
+            AddLayout(overlaySub.gameObject, preferredHeight: 12);
+
             var scaleSlider = UiFactory.CreateSliderRow(pane.transform, "UiScaleRow", "UI scale",
                 0.5f, 2f, _config.UiScale,
                 new UnityEngine.Events.UnityAction<float>(val =>
@@ -1143,13 +1152,12 @@ namespace Sitrep.Ui
                     MarkDirty();
                 }),
                 f => $"x{f:0.00}");
-            AddLayout(scaleSlider.Slider.transform.parent.gameObject, preferredHeight: 32);
+            ConstrainWidth(pane.transform, scaleSlider.Slider.transform.parent.gameObject, 0.65f, 44);
 
-            var note = UiFactory.CreateLabel(pane.transform, "Note",
-                "UI scale resizes this console immediately and is stored in the config. Chat overlay messages appear in the cockpit HUD when enabled.",
-                10, UiColors.TextMuted, TextAlignmentOptions.Left);
-            note.enableWordWrapping = true;
-            AddLayout(note.gameObject, preferredHeight: 42);
+            var scaleSub = UiFactory.CreateLabel(pane.transform, "UiScaleSub",
+                "Applies immediately and is stored in the config.", 9,
+                UiColors.TextMuted, TextAlignmentOptions.Left);
+            AddLayout(scaleSub.gameObject, preferredHeight: 12);
 
             var spacer = UiFactory.CreateObject("Spacer", pane.transform);
             spacer.AddComponent<LayoutElement>().flexibleHeight = 1;
@@ -1205,6 +1213,8 @@ namespace Sitrep.Ui
                 if (_tabUnderlines[i] != null)
                     _tabUnderlines[i].SetActive(active);
             }
+            if (_testLabel != null)
+                _testLabel.text = tab == Tab.Radio ? "TEST RADIO" : "TEST VOICE";
         }
 
         private void Preview(string voiceId, bool? radioOverride)
@@ -1238,6 +1248,12 @@ namespace Sitrep.Ui
                 _footerStatus.text = "NO UNSAVED CHANGES";
                 _footerStatus.color = UiColors.HudGreen;
             }
+
+            // SAVE is only meaningful when there is something to save
+            if (_saveButton != null)
+                _saveButton.interactable = _dirty;
+            if (_saveLabel != null)
+                _saveLabel.color = _dirty ? UiColors.HudGreen : UiColors.TextMuted;
         }
 
         // ---------------------------------------------------------------- public api

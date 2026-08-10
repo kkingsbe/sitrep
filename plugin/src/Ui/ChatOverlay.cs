@@ -66,13 +66,16 @@ namespace Sitrep.Ui
             scrollRt.offsetMin = new Vector2(10, 10);
             scrollRt.offsetMax = new Vector2(-10, -10);
 
-            var viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
+            var viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D), typeof(Image));
             viewportGo.transform.SetParent(scrollGo.transform, false);
             var vpRt = viewportGo.GetComponent<RectTransform>();
             vpRt.anchorMin = Vector2.zero;
             vpRt.anchorMax = Vector2.one;
             vpRt.offsetMin = Vector2.zero;
             vpRt.offsetMax = Vector2.zero;
+            var vpImage = viewportGo.GetComponent<Image>();
+            vpImage.color = Color.clear;
+            vpImage.raycastTarget = true;
 
             var contentGo = new GameObject("Content", typeof(RectTransform));
             contentGo.transform.SetParent(viewportGo.transform, false);
@@ -143,6 +146,13 @@ namespace Sitrep.Ui
         {
             if (_panel != null)
                 _panel.SetActive(visible);
+        }
+
+        public bool ContainsMouse(Vector2 screenPoint)
+        {
+            if (_panel == null) return false;
+            var panelRt = _panel.GetComponent<RectTransform>();
+            return RectTransformUtility.RectangleContainsScreenPoint(panelRt, screenPoint, null);
         }
     }
 }

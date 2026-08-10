@@ -36,40 +36,64 @@ namespace Sitrep.Ui
 
     internal static class TextureFactory
     {
-        private static readonly System.Collections.Generic.Dictionary<string, Texture2D> _panelBgCache =
-            new System.Collections.Generic.Dictionary<string, Texture2D>();
+        // Keyed by (bg, border, borderPx): the look differs per call site, so a single
+        // shared cache would hand the wrong sprite to every caller after the first.
+        private static readonly System.Collections.Generic.Dictionary<(Color, Color, int), Sprite> _framedSprites =
+            new System.Collections.Generic.Dictionary<(Color, Color, int), Sprite>();
         private static Texture2D _cachedScanline;
         private static Texture2D _cachedFrostedGlass;
         private static Texture2D _cachedCircle8;
         private static Texture2D _cachedCircle14;
         private static Texture2D _cachedSpeaker;
 
-        public static Texture2D CreatePanelBackground(int width, int height, Color bgColor, Color borderColor, float borderWidth = 1f)
+        /// <summary>
+        /// Compensation for the canvas's default referencePixelsPerUnit of 100:
+        /// a sliced Image renders its sprite border at borderTexels * (refPPU /
+        /// spritePPU) canvas units, so a PPU = 1 sprite's border balloons 100x.
+        /// Assign this to Image.pixelsPerUnitMultiplier on every Image using a
+        /// framed sprite to bring the border back to exactly borderPx canvas units.
+        /// </summary>
+        public const float FramedPpuMultiplier = 100f;
+
+        /// <summary>
+        /// 9-slice framed sprite: solid fill with a border that is exactly borderPx
+        /// canvas units thick at any rect size (pixels-per-unit = 1, so one texel maps
+        /// to one canvas unit). With Image.Type.Sliced the border can never stretch
+        /// into (and swallow) the content padding the way a stretched RawImage frame
+        /// did. PPU = 100 would shrink a borderPx bezel to borderPx/100 units,
+        /// rendering frames effectively invisible. Used for panel frames and to give
+        /// input fields a visible bezel so they read as editable.
+        /// </summary>
+        public static Sprite CreateFramedSprite(Color bgColor, Color borderColor, int borderPx = 2)
         {
-            var key = $"{width}x{height}:{bgColor.ToHex()}:{borderColor.ToHex()}:{borderWidth}";
-            if (_panelBgCache.TryGetValue(key, out var cached))
+            var key = (bgColor, borderColor, borderPx);
+            if (_framedSprites.TryGetValue(key, out var cached))
                 return cached;
 
-            var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            const int size = 32;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
             tex.filterMode = FilterMode.Bilinear;
             tex.wrapMode = TextureWrapMode.Clamp;
 
-            var pixels = new Color[width * height];
-
-            for (int y = 0; y < height; y++)
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
             {
-                for (int x = 0; x < width; x++)
+                for (int x = 0; x < size; x++)
                 {
-                    bool onBorder = x < borderWidth || x >= width - borderWidth ||
-                                    y < borderWidth || y >= height - borderWidth;
-                    pixels[y * width + x] = onBorder ? borderColor : bgColor;
+                    bool onBorder = x < borderPx || x >= size - borderPx ||
+                                    y < borderPx || y >= size - borderPx;
+                    pixels[y * size + x] = onBorder ? borderColor : bgColor;
                 }
             }
 
             tex.SetPixels(pixels);
             tex.Apply();
-            _panelBgCache[key] = tex;
-            return tex;
+
+            var border = new Vector4(borderPx, borderPx, borderPx, borderPx);
+            var sprite = Sprite.Create(tex, new Rect(0f, 0f, size, size),
+                new Vector2(0.5f, 0.5f), 1f, 0, SpriteMeshType.FullRect, border);
+            _framedSprites[key] = sprite;
+            return sprite;
         }
 
         public static Texture2D CreateScanlineTexture(int width, int height, float lineThickness = 2f, float lineSpacing = 4f)

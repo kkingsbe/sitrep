@@ -205,6 +205,43 @@ namespace Sitrep
                 _chat.AppendMessage(msg.Player, msg.Message, "");
         }
 
+        internal static bool IsMouseOverAnyUi()
+        {
+            var s = SettingsPanel.Active;
+            if (s != null && s.IsVisible)
+            {
+                var mouse = Mouse.current;
+                if (mouse != null)
+                {
+                    if (s.ContainsMouse(mouse.position.ReadValue()))
+                        return true;
+                }
+                else
+                {
+                    try { if (s.ContainsMouse(Input.mousePosition)) return true; }
+                    catch { }
+                }
+            }
+
+            var chat = Instance?._chat;
+            if (chat != null)
+            {
+                var mouse = Mouse.current;
+                if (mouse != null)
+                {
+                    if (chat.ContainsMouse(mouse.position.ReadValue()))
+                        return true;
+                }
+                else
+                {
+                    try { if (chat.ContainsMouse(Input.mousePosition)) return true; }
+                    catch { }
+                }
+            }
+
+            return false;
+        }
+
         internal static bool IsMouseOverSettingsWindow()
         {
             var s = SettingsPanel.Active;
@@ -270,7 +307,7 @@ namespace Sitrep
             _settings?.Destroy();
             _audio?.Dispose();
             _tts?.Dispose();
-            Logger?.LogInfo("SITREP shut down");
+            Logger.LogInfo("SITREP shut down");
         }
 
         private void OnChatMessage(ChatMessage msg)
@@ -333,7 +370,7 @@ namespace Sitrep
         [HarmonyPatch(typeof(Rewired.Player), "GetAxis", new System.Type[] { typeof(string) })]
         public static bool GetAxisBlockZoom(string actionName, ref float __result)
         {
-            if ((actionName == "Zoom View" || actionName == "FOV") && SitrepPlugin.IsMouseOverSettingsWindow())
+            if ((actionName == "Zoom View" || actionName == "FOV") && SitrepPlugin.IsMouseOverAnyUi())
             {
                 __result = 0f;
                 return false;
