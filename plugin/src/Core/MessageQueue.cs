@@ -13,6 +13,14 @@ namespace Sitrep.Core
         public string Player { get; set; }
         public string Message { get; set; }
         public bool RunTts { get; set; }
+
+        /// <summary>Optional explicit voice for preview messages. When non-empty,
+        /// used instead of VoiceResolver.Resolve.</summary>
+        public string VoiceId { get; set; }
+
+        /// <summary>Optional per-message radio effect override. When set, takes
+        /// precedence over the global RadioEffect config for this message.</summary>
+        public bool? RadioEffectOverride { get; set; }
     }
 
     public class MessageQueue : IDisposable
@@ -69,14 +77,17 @@ namespace Sitrep.Core
 
                     if (_tts == null) continue;
 
-                    var voice = VoiceResolver.Resolve(_config, player);
+                    var voice = !string.IsNullOrEmpty(msg.VoiceId)
+                        ? msg.VoiceId
+                        : VoiceResolver.Resolve(_config, player);
                     var dsp = VoiceResolver.ResolveDsp(_config, player);
 
                     var samples = _tts.Synthesize(msg.Message, voice, _config.Speed);
 
                     if (_audio != null)
                     {
-                        if (_config.RadioEffect)
+                        bool radio = msg.RadioEffectOverride ?? _config.RadioEffect;
+                        if (radio)
                         {
                             _audio.PlayWithRadio(samples, 24000, _config.Volume, 200,
                                 _config.SignalQuality, player, dsp, _config.DspDepth);

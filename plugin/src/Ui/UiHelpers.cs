@@ -19,6 +19,12 @@ namespace Sitrep.Ui
         public static readonly Color GlowGreen = new Color(0.2f, 1.0f, 0.37f, 0.12f);
         public static readonly Color GlowAmber = new Color(1.0f, 0.7f, 0.28f, 0.12f);
 
+        // Comms-console redesign palette additions
+        public static readonly Color BgHeader = Hex(0x111122);
+        public static readonly Color BgInset = Hex(0x0a0a16);
+        public static readonly Color SelectionBg = Hex(0x173b2b);
+        public static readonly Color HoverBg = Hex(0x1d1d33);
+
         private static Color Hex(int rgb)
         {
             float r = ((rgb >> 16) & 0xFF) / 255f;
@@ -30,7 +36,8 @@ namespace Sitrep.Ui
 
     internal static class TextureFactory
     {
-        private static Texture2D _cachedPanelBg;
+        private static readonly System.Collections.Generic.Dictionary<string, Texture2D> _panelBgCache =
+            new System.Collections.Generic.Dictionary<string, Texture2D>();
         private static Texture2D _cachedScanline;
         private static Texture2D _cachedFrostedGlass;
         private static Texture2D _cachedCircle8;
@@ -38,29 +45,30 @@ namespace Sitrep.Ui
 
         public static Texture2D CreatePanelBackground(int width, int height, Color bgColor, Color borderColor, float borderWidth = 1f)
         {
-            if (_cachedPanelBg == null)
+            var key = $"{width}x{height}:{bgColor.ToHex()}:{borderColor.ToHex()}:{borderWidth}";
+            if (_panelBgCache.TryGetValue(key, out var cached))
+                return cached;
+
+            var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+
+            var pixels = new Color[width * height];
+
+            for (int y = 0; y < height; y++)
             {
-                var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
-                tex.filterMode = FilterMode.Bilinear;
-                tex.wrapMode = TextureWrapMode.Clamp;
-
-                var pixels = new Color[width * height];
-
-                for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
                 {
-                    for (int x = 0; x < width; x++)
-                    {
-                        bool onBorder = x < borderWidth || x >= width - borderWidth ||
-                                        y < borderWidth || y >= height - borderWidth;
-                        pixels[y * width + x] = onBorder ? borderColor : bgColor;
-                    }
+                    bool onBorder = x < borderWidth || x >= width - borderWidth ||
+                                    y < borderWidth || y >= height - borderWidth;
+                    pixels[y * width + x] = onBorder ? borderColor : bgColor;
                 }
-
-                tex.SetPixels(pixels);
-                tex.Apply();
-                _cachedPanelBg = tex;
             }
-            return _cachedPanelBg;
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+            _panelBgCache[key] = tex;
+            return tex;
         }
 
         public static Texture2D CreateScanlineTexture(int width, int height, float lineThickness = 2f, float lineSpacing = 4f)

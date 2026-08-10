@@ -1,6 +1,6 @@
 # SITREP Architecture
 
-SITREP is a BepInEx plugin for Nuclear Option that reads in-game chat aloud via Kokoro TTS, with an optional radio DSP effect and a cockpit/HUD uGUI chat overlay + IMGUI settings panel. Everything runs in-process inside Unity Mono — no external backend, no IPC, no installer.
+SITREP is a BepInEx plugin for Nuclear Option that reads in-game chat aloud via Kokoro TTS, with an optional radio DSP effect and a cockpit/HUD uGUI chat overlay + tabbed uGUI settings console. Everything runs in-process inside Unity Mono — no external backend, no IPC, no installer.
 
 ## Data Flow
 
@@ -27,7 +27,7 @@ Speaker/headphones
 4. **Audio** (`src/Audio/AudioPlayer.cs`): NAudio `WaveOutEvent` playback. `RadioChannel.cs` provides the multi-stage radio DSP chain.
 5. **Config** (`src/Config/AppConfig.cs`): JSON persistence at `%APPDATA%/sitrep/config.json`.
 6. **Download** (`src/Download/ModelDownloader.cs`): Downloads TTS model files from GitHub releases with progress callbacks.
-7. **UI**: uGUI `ChatOverlay` (in-game chat log canvas) + IMGUI `SettingsPanel` (voice/speed/volume/DSP controls).
+7. **UI**: uGUI `ChatOverlay` (in-game chat log canvas) + tabbed uGUI `SettingsPanel` comms console (voice browser, radio DSP, player overrides, overlay controls).
 
 ## Component Layout
 
@@ -41,13 +41,14 @@ Speaker/headphones
 | `plugin/src/Audio/RadioChannel.cs` | Full DSP chain |
 | `plugin/src/Config/AppConfig.cs` | JSON-serialized config model |
 | `plugin/src/Config/PlayerDspConfig.cs` | Per-player DSP override model |
-| `plugin/src/Core/MessageQueue.cs` | TTS job queue + background processing loop |
+| `plugin/src/Core/MessageQueue.cs` | TTS job queue + background processing loop, including per-message preview voice/radio overrides |
 | `plugin/src/Core/VoiceResolver.cs` | Per-player voice/DSP override resolution + DJB2 hash seeding |
 | `plugin/src/Download/ModelDownloader.cs` | Streaming GitHub release downloader |
 | `plugin/src/Tts/TtsEngine.cs` | Kokoro ONNX pipeline + espeak-ng phonemizer |
 | `plugin/src/Tts/VoiceMetadata.cs` | 28 hardcoded voice definitions |
 | `plugin/src/Ui/ChatOverlay.cs` | uGUI cockpit/HUD chat log overlay (max 200 entries, auto-scroll) |
-| `plugin/src/Ui/SettingsPanel.cs` | IMGUI settings window with all config controls |
+| `plugin/src/Ui/SettingsPanel.cs` | Tabbed uGUI comms console for voice, radio, players, and overlay settings |
+| `plugin/src/Ui/UiFactory.cs` | Reusable programmatic uGUI control builders for the comms console |
 | `plugin/test/TtsTest/` | Standalone TTS + DSP test harness (links plugin sources) |
 
 ## Audio DSP Chain

@@ -9,9 +9,11 @@ using Sitrep.Core;
 using Sitrep.Download;
 using Sitrep.Tts;
 using Sitrep.Audio;
+using Sitrep.Integrations;
 using Sitrep.Ui;
 using System.IO;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace Sitrep
 {
@@ -81,6 +83,9 @@ namespace Sitrep
                 _chat.SetVisible(false);
             _settings = new SettingsPanel(_config, TestVoice, visible => _chat?.SetVisible(visible));
             _settings.Create();
+
+            ModBarBridge.Register("no.sitrep", "SIT", "SITREP Comms Console",
+                () => _settings != null && _settings.IsVisible, () => _settings?.Toggle());
 
             _queue = new MessageQueue(_tts, _audio, _config);
             _queue.OnMessageReceived += OnChatMessage;
@@ -185,14 +190,53 @@ namespace Sitrep
 
         private void Update()
         {
-            if (Input.GetKey(KeyCode.LeftControl) && Input.GetKeyDown(KeyCode.F1))
+            if (IsSettingsHotkeyPressed())
                 _settings?.Toggle();
 
-            if (Input.GetKey(KeyCode.LeftControl) && Input.GetKeyDown(KeyCode.Insert))
-                _settings?.Toggle();
+            if (_settings != null && _settings.IsVisible)
+            {
+                if (Cursor.lockState != CursorLockMode.None)
+                    Cursor.lockState = CursorLockMode.None;
+                if (!Cursor.visible)
+                    Cursor.visible = true;
+            }
 
             while (_pendingMessages.TryDequeue(out var msg))
                 _chat.AppendMessage(msg.Player, msg.Message, "");
+        }
+
+        internal static bool IsMouseOverSettingsWindow()
+        {
+            var s = SettingsPanel.Active;
+            if (s == null || !s.IsVisible)
+                return false;
+
+            var mouse = Mouse.current;
+            if (mouse != null)
+            {
+                return s.ContainsMouse(mouse.position.ReadValue());
+            }
+            try
+            {
+                return s.ContainsMouse(Input.mousePosition);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool IsSettingsHotkeyPressed()
+        {
+            var kb = Keyboard.current;
+            if (kb != null)
+            {
+                bool ctrl = kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed;
+                return ctrl && (kb.f1Key.wasPressedThisFrame || kb.insertKey.wasPressedThisFrame);
+            }
+
+            bool legacyCtrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+            return legacyCtrl && (Input.GetKeyDown(KeyCode.F1) || Input.GetKeyDown(KeyCode.Insert));
         }
 
         private void OnGUI()
@@ -213,6 +257,7 @@ namespace Sitrep
 
         private void OnDestroy()
         {
+            ModBarBridge.Unregister("no.sitrep");
             if (!_started)
             {
                 Logger?.LogInfo("SITREP destroyed before Start");
@@ -233,14 +278,16 @@ namespace Sitrep
             _pendingMessages.Enqueue(msg);
         }
 
-        private void TestVoice()
+        private void TestVoice(string voiceId = null, bool? radioOverride = null)
         {
             _queue?.Enqueue(new ChatMessage
             {
                 MsgType = "test",
                 Player = "TEST",
                 Message = "This is a test of the SITREP voice system.",
-                RunTts = true
+                RunTts = true,
+                VoiceId = voiceId,
+                RadioEffectOverride = radioOverride
             });
         }
 
@@ -282,12 +329,24 @@ namespace Sitrep
             SitrepPlugin.SendToAll("msg", "", message, runTtsIfEnabled);
         }
 
+        [HarmonyPrefix]
+        [HarmonyPatch(typeof(Rewired.Player), "GetAxis", new System.Type[] { typeof(string) })]
+        public static bool GetAxisBlockZoom(string actionName, ref float __result)
+        {
+            if ((actionName == "Zoom View" || actionName == "FOV") && SitrepPlugin.IsMouseOverSettingsWindow())
+            {
+                __result = 0f;
+                return false;
+            }
+            return true;
+        }
+
         public static void OnTargetReceive(INetworkPlayer _, string message, Player player, bool allChat)
         {
             string name = "";
             if (player != null)
             {
-                try { name = player.PlayerName; } catch { }
+                try { name = player.GetDisplayName(NuclearOption.Networking.PlayerNameContext.ChatOrLeaderboard); } catch { }
                 if (string.IsNullOrEmpty(name)) { try { name = player.SteamID.ToString(); } catch { } }
             }
             SitrepPlugin.SendToAll("target", name, message, false);
