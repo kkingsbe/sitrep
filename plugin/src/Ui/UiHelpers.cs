@@ -14,8 +14,8 @@ namespace Sitrep.Ui
         public static readonly Color HudAmber = Hex(0xffb347);
         public static readonly Color HudRed = Hex(0xff3355);
         public static readonly Color TextPrimary = Hex(0xccffdd);
-        public static readonly Color TextSecondary = Hex(0x77aa88);
-        public static readonly Color TextMuted = Hex(0x3a6644);
+        public static readonly Color TextSecondary = Hex(0x92bfa0);
+        public static readonly Color TextMuted = Hex(0x527a5e);
         public static readonly Color GlowGreen = new Color(0.2f, 1.0f, 0.37f, 0.12f);
         public static readonly Color GlowAmber = new Color(1.0f, 0.7f, 0.28f, 0.12f);
 
@@ -42,6 +42,7 @@ namespace Sitrep.Ui
         private static Texture2D _cachedFrostedGlass;
         private static Texture2D _cachedCircle8;
         private static Texture2D _cachedCircle14;
+        private static Texture2D _cachedSpeaker;
 
         public static Texture2D CreatePanelBackground(int width, int height, Color bgColor, Color borderColor, float borderWidth = 1f)
         {
@@ -154,6 +155,43 @@ namespace Sitrep.Ui
             if (diameter == 8) _cachedCircle8 = tex;
             else if (diameter == 14) _cachedCircle14 = tex;
 
+            return tex;
+        }
+
+        /// <summary>Small speaker glyph used for per-row voice preview buttons.</summary>
+        public static Texture2D CreateSpeakerTexture()
+        {
+            if (_cachedSpeaker != null)
+                return _cachedSpeaker;
+
+            const int size = 16;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    bool on = false;
+                    // speaker body
+                    if (x >= 1 && x <= 4 && y >= 5 && y <= 10)
+                        on = true;
+                    // flared cone, capped so it never reaches full height
+                    else if (x >= 5 && x <= 11)
+                    {
+                        int half = Mathf.Min(2 + (x - 4), 7);
+                        if (Mathf.Abs(y - 7.5f) <= half)
+                            on = true;
+                    }
+                    pixels[y * size + x] = on ? Color.white : new Color(1, 1, 1, 0);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+            _cachedSpeaker = tex;
             return tex;
         }
     }

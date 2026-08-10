@@ -22,6 +22,11 @@ namespace Sitrep.Ui
             var go = new GameObject(name, typeof(RectTransform));
             foreach (var c in components)
                 go.AddComponent(c);
+            // Zero the rect explicitly: a fresh RectTransform can carry a nonzero
+            // default sizeDelta, which silently inflates anchored layouts.
+            var rt = go.GetComponent<RectTransform>();
+            rt.sizeDelta = Vector2.zero;
+            rt.anchoredPosition = Vector2.zero;
             go.transform.SetParent(parent, false);
             return go;
         }
@@ -102,6 +107,8 @@ namespace Sitrep.Ui
                 bold ? FontStyles.Bold : FontStyles.Normal);
             Fill(tmp.gameObject, 4, 0, 4, 0);
             tmp.raycastTarget = false;
+            tmp.enableWordWrapping = false;
+            tmp.overflowMode = TextOverflowModes.Ellipsis;
 
             return btn;
         }
@@ -113,24 +120,28 @@ namespace Sitrep.Ui
         {
             var go = CreateObject(name, parent, typeof(Toggle));
             var toggle = go.GetComponent<Toggle>();
-            toggle.isOn = initial;
+            // SetIsOnWithoutNotify: plain isOn assignment fires onValueChanged when the
+            // persisted value is true, which used to mark the config dirty on panel open.
+            toggle.SetIsOnWithoutNotify(initial);
             if (onChanged != null)
                 toggle.onValueChanged.AddListener(onChanged);
 
-            var boxGo = CreateObject("Box", go.transform, typeof(Image));
+            var boxGo = CreateObject("Box", go.transform, typeof(RawImage));
             var boxRt = Rect(boxGo);
             boxRt.anchorMin = new Vector2(0, 0.5f);
             boxRt.anchorMax = new Vector2(0, 0.5f);
             boxRt.pivot = new Vector2(0, 0.5f);
             boxRt.sizeDelta = new Vector2(boxSize, boxSize);
             boxRt.anchoredPosition = Vector2.zero;
-            var boxImg = boxGo.GetComponent<Image>();
-            boxImg.color = UiColors.BorderPanel;
+            var boxImg = boxGo.GetComponent<RawImage>();
+            // bordered box: a flat dark square is nearly invisible when unchecked
+            boxImg.texture = TextureFactory.CreatePanelBackground(24, 24, UiColors.BgInset, UiColors.HudGreenDim, 2f);
+            boxImg.color = Color.white;
             toggle.targetGraphic = boxImg;
             var cb = toggle.colors;
-            cb.normalColor = UiColors.BorderPanel;
-            cb.highlightedColor = UiColors.HoverBg;
-            cb.pressedColor = UiColors.HudGreenDim;
+            cb.normalColor = Color.white;
+            cb.highlightedColor = new Color(0.8f, 1f, 0.9f);
+            cb.pressedColor = new Color(0.6f, 0.9f, 0.75f);
             cb.fadeDuration = 0.08f;
             toggle.colors = cb;
 
@@ -282,6 +293,28 @@ namespace Sitrep.Ui
                 onChanged?.Invoke(v);
             }));
             row.SetValue(initial, false);
+
+            // min/max range captions under the track ends
+            var rangeGo = CreateObject("Range", root.transform);
+            var rangeLe = rangeGo.AddComponent<LayoutElement>();
+            rangeLe.preferredHeight = 9;
+            var minTmp = CreateLabel(rangeGo.transform, "Min", row.Format(min), 8,
+                UiColors.TextMuted, TextAlignmentOptions.Left);
+            var minRt = Rect(minTmp.gameObject);
+            minRt.anchorMin = Vector2.zero;
+            minRt.anchorMax = new Vector2(0, 1);
+            minRt.pivot = new Vector2(0, 0.5f);
+            minRt.sizeDelta = new Vector2(60, 0);
+            minRt.anchoredPosition = new Vector2(6, 0);
+            var maxTmp = CreateLabel(rangeGo.transform, "Max", row.Format(max), 8,
+                UiColors.TextMuted, TextAlignmentOptions.Right);
+            var maxRt = Rect(maxTmp.gameObject);
+            maxRt.anchorMin = new Vector2(1, 0);
+            maxRt.anchorMax = new Vector2(1, 1);
+            maxRt.pivot = new Vector2(1, 0.5f);
+            maxRt.sizeDelta = new Vector2(60, 0);
+            maxRt.anchoredPosition = new Vector2(-6, 0);
+
             return row;
         }
 
@@ -344,6 +377,7 @@ namespace Sitrep.Ui
             content.anchorMax = new Vector2(1, 1);
             content.pivot = new Vector2(0.5f, 1);
             content.anchoredPosition = Vector2.zero;
+            content.sizeDelta = Vector2.zero; // width must match the viewport exactly
 
             var vlg = contentGo.AddComponent<VerticalLayoutGroup>();
             vlg.spacing = spacing;

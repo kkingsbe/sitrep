@@ -58,6 +58,7 @@ namespace Sitrep.Tts
             lock (_lock)
             {
                 var tokens = Tokenize(text);
+                DebugLog($"Synthesize text=\"{text}\" voice={voice} tokens={tokens.Length} embCount={_voiceEmbeddings.Count} hasVoice={_voiceEmbeddings.ContainsKey(voice)}");
                 if (tokens.Length == 0) return Array.Empty<float>();
 
                 if (!_voiceEmbeddings.TryGetValue(voice, out var style))
@@ -68,7 +69,9 @@ namespace Sitrep.Tts
                         return Array.Empty<float>();
                 }
 
-                return Infer(tokens, style, speed);
+                var samples = Infer(tokens, style, speed);
+                DebugLog($"Synthesize -> samples={samples.Length}");
+                return samples;
             }
         }
 
@@ -132,6 +135,7 @@ namespace Sitrep.Tts
             }
             catch (Exception ex)
             {
+                DebugLog($"Phonemize FAILED: {ex}");
                 if (!_espeakWarningLogged)
                 {
                     _espeakWarningLogged = true;
@@ -153,10 +157,26 @@ namespace Sitrep.Tts
             if (!Directory.Exists(dataPath))
                 dataPath = _espeakDir;
 
+            // espeak-ng locates its data via ESPEAK_DATA_PATH or --path. The env var
+            // is not reliably propagated to child processes under Unity Mono (the game
+            // runtime), which makes espeak-ng.exe crash with an access violation on
+            // startup. --path is passed as a command-line argument instead, so it works
+            // regardless of how the runtime handles the child environment. --path points
+            // at the directory that contains espeak-ng-data.
+            string dataRoot = null;
+            if (Directory.Exists(Path.Combine(espeakDir, "espeak-ng-data")))
+                dataRoot = espeakDir;
+            else if (Directory.Exists(_espeakDir))
+                dataRoot = _espeakDir;
+
+            var pathArg = "";
+            if (dataRoot != null)
+                pathArg = " --path=\"" + dataRoot + "\"";
+
             var psi = new ProcessStartInfo
             {
                 FileName = espeakPath,
-                Arguments = "--ipa=3 -b 1 -q -v en-us --stdin",
+                Arguments = "--ipa=3 -b 1 -q -v en-us --stdin" + pathArg,
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 CreateNoWindow = true,
@@ -174,18 +194,43 @@ namespace Sitrep.Tts
             process.StandardInput.Close();
             var output = process.StandardOutput.ReadToEnd();
             process.WaitForExit(5000);
+            DebugLog($"espeak path={espeakPath} dataRoot={dataRoot} exit={process.ExitCode} outLen={output.Length}");
 
             return output.Replace("\r\n", "\n").Trim();
         }
 
+        private static void DebugLog(string msg)
+        {
+            try
+            {
+                var dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "sitrep");
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(Path.Combine(dir, "tts-debug.log"),
+                    $"[{DateTime.Now:HH:mm:ss}] {msg}{Environment.NewLine}");
+            }
+            catch { }
+        }
+
         private string FindEspeakBinary()
         {
-            var assemblyDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+            // Under BepInEx ScriptEngine hot-reload, the assembly is loaded from bytes
+            // and Location is empty, which makes Path.GetDirectoryName throw. Guard it.
+            string assemblyDir = null;
+            try
+            {
+                var loc = Assembly.GetExecutingAssembly().Location;
+                if (!string.IsNullOrEmpty(loc))
+                    assemblyDir = Path.GetDirectoryName(loc);
+            }
+            catch { }
+
+            DebugLog($"FindEspeakBinary: espeakDir={_espeakDir} assemblyDir={assemblyDir}");
             var candidates = new[]
             {
                 Path.Combine(_espeakDir, "espeak-ng.exe"),
                 Path.Combine(_espeakDir, "espeak-ng"),
-                Path.Combine(assemblyDir, "espeak", "espeak-ng.exe"),
+                assemblyDir != null ? Path.Combine(assemblyDir, "espeak", "espeak-ng.exe") : null,
                 "espeak-ng.exe",
                 "espeak-ng",
             };
@@ -194,6 +239,7 @@ namespace Sitrep.Tts
             {
                 try
                 {
+                    if (candidate == null) continue;
                     if (Path.IsPathRooted(candidate))
                     {
                         if (File.Exists(candidate)) return candidate;

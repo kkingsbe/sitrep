@@ -55,13 +55,24 @@ namespace Sitrep.Ui
         private TextMeshProUGUI _selMetaLabel;
         private UiFactory.SliderRow _speedSlider;
         private UiFactory.SliderRow _volumeSlider;
+        private TextMeshProUGUI _favVoiceLabel;
 
         // radio tab
         private UiFactory.SliderRow _qualitySlider;
         private UiFactory.SliderRow _depthSlider;
+        private readonly List<PresetRefs> _presets = new List<PresetRefs>();
+
+        // players tab
+        private RectTransform _playersContent;
+        private GameObject _playersScrollGo;
+        private GameObject _playersEmptyGo;
+        private TMP_InputField _playerNameInput;
 
         // footer
         private TextMeshProUGUI _footerStatus;
+        private Button _saveButton;
+        private TextMeshProUGUI _saveLabel;
+        private TextMeshProUGUI _testLabel;
 
         private class VoiceRowRefs
         {
@@ -69,6 +80,14 @@ namespace Sitrep.Ui
             public Image Background;
             public Button Button;
             public TextMeshProUGUI StarLabel;
+        }
+
+        private class PresetRefs
+        {
+            public float Quality;
+            public float Depth;
+            public RawImage Background;
+            public TextMeshProUGUI Label;
         }
 
         public SettingsPanel(AppConfig config, System.Action<string, bool?> previewCallback,
@@ -329,8 +348,9 @@ namespace Sitrep.Ui
             statusRt.anchoredPosition = new Vector2(14, 0);
 
             var testBtn = UiFactory.CreateButton(footerGo.transform, "TestVoiceBtn", "TEST VOICE",
-                () => Preview(_config.SelectedVoice, null), fontSize: 11, bold: true,
-                bgColor: UiColors.BgPanelRaised);
+                () => Preview(_config.SelectedVoice, _currentTab == Tab.Radio ? (bool?)true : null),
+                fontSize: 11, bold: true, bgColor: UiColors.BgPanelRaised);
+            _testLabel = testBtn.GetComponentInChildren<TextMeshProUGUI>();
             var testRt = UiFactory.Rect(testBtn.gameObject);
             testRt.anchorMin = new Vector2(1, 0.5f);
             testRt.anchorMax = new Vector2(1, 0.5f);
@@ -341,6 +361,8 @@ namespace Sitrep.Ui
             var saveBtn = UiFactory.CreateButton(footerGo.transform, "SaveBtn", "SAVE",
                 SaveConfig, fontSize: 11, bold: true,
                 bgColor: UiColors.BorderPanel, textColor: UiColors.HudGreen);
+            _saveButton = saveBtn;
+            _saveLabel = saveBtn.GetComponentInChildren<TextMeshProUGUI>();
             var saveRt = UiFactory.Rect(saveBtn.gameObject);
             saveRt.anchorMin = new Vector2(1, 0.5f);
             saveRt.anchorMax = new Vector2(1, 0.5f);
@@ -469,13 +491,17 @@ namespace Sitrep.Ui
                 f => f.ToString("0.00"));
             AddLayout(_volumeSlider.Slider.transform.parent.gameObject, preferredHeight: 32);
 
-            var spacer = UiFactory.CreateObject("Spacer", rightPane.transform);
-            var spacerLe = spacer.AddComponent<LayoutElement>();
-            spacerLe.flexibleHeight = 1;
-
+            // Preview buttons: excluded from the pane's VerticalLayoutGroup and
+            // anchored to the pane bottom directly. The flexible-spacer approach
+            // proved unreliable here; explicit anchors cannot be misdistributed.
             var previewRow = UiFactory.CreateObject("PreviewRow", rightPane.transform);
-            var previewLe = AddLayout(previewRow, preferredHeight: 30);
-            previewLe.minHeight = 30;
+            previewRow.AddComponent<LayoutElement>().ignoreLayout = true;
+            var previewRt = UiFactory.Rect(previewRow);
+            previewRt.anchorMin = new Vector2(0, 0);
+            previewRt.anchorMax = new Vector2(1, 0);
+            previewRt.pivot = new Vector2(0.5f, 0);
+            previewRt.sizeDelta = new Vector2(-28, 30);
+            previewRt.anchoredPosition = new Vector2(0, 12);
             var previewHlg = previewRow.AddComponent<HorizontalLayoutGroup>();
             previewHlg.spacing = 8;
             previewHlg.childForceExpandWidth = true;
