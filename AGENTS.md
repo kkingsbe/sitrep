@@ -80,6 +80,8 @@ scripts/build-plugin.ps1    # Wrapper for dotnet build
 docs/architecture.md        # Component layout + data flow
 AGENTS.md                   # this file
 README.md
+
+.github/workflows/release-build.yml  # Release build: SteamCMD refs, NOMM zip, GitHub Release
 ```
 
 ---
@@ -130,6 +132,16 @@ Output WAVs: `%APPDATA%/sitrep/test-output.wav` (clean) or `test-output-radio.wa
 - **Path**: `%APPDATA%/sitrep/config.json`
 - **Fields**: `selected_voice`, `speed`, `volume`, `model_path`, `voices_path`, `favorite_voices`, `radio_effect`, `ui_scale`, `blacklisted_players`, `player_voice_overrides`, `signal_quality`, `player_dsp_overrides`, `dsp_depth`
 - **Defaults**: voice `af_heart`, speed 1.0, volume 3.0, radio effect on, signal quality 0.7, dsp depth 1.0
+
+---
+
+## Releases & CI
+
+- **Build**: `.github/workflows/release-build.yml` (ubuntu-24.04). Compile-time game refs come from the free Nuclear Option **dedicated server** (Steam app `3930080`) downloaded via SteamCMD (cached); BepInEx/0Harmony from the BepInEx 5 release. `dotnet build plugin\Sitrep.csproj -c Release` produces `sitrep-<Version>.zip` via the `CreateDistZip` target.
+- **Trigger**: push a `v*` tag (e.g. `v1.1.0`) → workflow builds, uploads an artifact, and creates a GitHub Release with the zip. `workflow_dispatch` runs the build without a release.
+- **Version bumps**: keep `plugin/Sitrep.csproj` `<Version>` and `plugin/src/MyPluginInfo.cs` `PLUGIN_VERSION` in sync and bump both per release (NOMNOM uses the DLL metadata version).
+- **Distribution layout (NOMM)**: the zip is **flat** — `Sitrep.dll`, dependency DLLs, `onnxruntime.dll`, and `espeak/` at the archive root. NOMM extracts it into `BepInEx/plugins/Sitrep/`. On first run the plugin copies `onnxruntime.dll` to the game root (`EnsureOnnxRuntimeNative`) for native resolution; espeak is found via the `espeak/` folder next to the plugin.
+- **NOMM registry**: after publishing a release, register SITREP in the NOMNOM manifest registry (https://github.com/KopterBuzz/NOMNOM) so NOMM can install it.
 
 ---
 

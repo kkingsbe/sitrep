@@ -75,3 +75,12 @@ Per-player deterministic DSP variation via `hash_player_name()` (DJB2) → `seed
 ## Why no external backend?
 
 Historically SITREP shipped as a Rust/Tauri v2 desktop app that communicated with a separate BepInEx plugin over a named pipe. The current DLL-only architecture hooks directly via Harmony inside the game process, eliminating IPC, a separate binary, and installer/update infrastructure. See `git log` for the full conversion history.
+
+## Release Packaging & CI
+
+Release builds are produced by the GitHub Actions workflow `.github/workflows/release-build.yml`. CI obtains game reference assemblies from the free Nuclear Option dedicated server via SteamCMD and reconstructs `NuclearOption_Data/Managed/` + `BepInEx/core/` for the existing `$(NuclearOptionRoot)` HintPaths — no game DLLs are committed.
+
+`CreateDistZip` (Release) stages a flat, NOMM-compatible archive:
+`Sitrep.dll` + managed deps + `onnxruntime.dll` (sourced from the OnnxRuntime NuGet `runtimes/win-x64/native/`) + `espeak/` at the zip root. NOMM extracts this into `BepInEx/plugins/Sitrep/`. At startup `SitrepPlugin.EnsureOnnxRuntimeNative()` copies `onnxruntime.dll` from the plugin folder to the game root so the native library is findable; `TtsEngine.FindEspeakBinary` resolves espeak from the `espeak/` folder next to the assembly.
+
+Tag `v*` pushes trigger the workflow and create a GitHub Release with the zip.
