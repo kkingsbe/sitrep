@@ -137,11 +137,36 @@ Output WAVs: `%APPDATA%/sitrep/test-output.wav` (clean) or `test-output-radio.wa
 
 ## Releases & CI
 
-- **Build**: `.github/workflows/release-build.yml` (ubuntu-24.04). Compile-time game refs come from the free Nuclear Option **dedicated server** (Steam app `3930080`) downloaded via SteamCMD (cached); BepInEx/0Harmony from the BepInEx 5 release. `dotnet build plugin\Sitrep.csproj -c Release` produces `sitrep-<Version>.zip` via the `CreateDistZip` target.
-- **Trigger**: push a `v*` tag (e.g. `v1.1.0`) → workflow builds, uploads an artifact, and creates a GitHub Release with the zip. `workflow_dispatch` runs the build without a release.
-- **Version bumps**: keep `plugin/Sitrep.csproj` `<Version>` and `plugin/src/MyPluginInfo.cs` `PLUGIN_VERSION` in sync and bump both per release (NOMNOM uses the DLL metadata version).
-- **Distribution layout (NOMM)**: the zip is **flat** — `Sitrep.dll`, dependency DLLs, `onnxruntime.dll`, and `espeak/` at the archive root. NOMM extracts it into `BepInEx/plugins/Sitrep/`. On first run the plugin copies `onnxruntime.dll` to the game root (`EnsureOnnxRuntimeNative`) for native resolution; espeak is found via the `espeak/` folder next to the plugin.
-- **NOMM registry**: after publishing a release, register SITREP in the NOMNOM manifest registry (https://github.com/KopterBuzz/NOMNOM) so NOMM can install it.
+### CI build process (`.github/workflows/release-build.yml`)
+
+The plugin is built on CI without a local game install by reconstructing the expected `NuclearOptionRoot` layout from reference assemblies:
+
+1. **Checkout + Setup .NET 8.0.x** on `ubuntu-24.04`.
+2. **Game reference assemblies** — the free Nuclear Option **dedicated server** (Steam app `3930080`) is downloaded via SteamCMD and cached to `~/nomod-managed` (key `nomod-managed-v1`). The workflow retries SteamCMD up to 3 times (clearing Steam appcache between attempts) since SteamCMD is flaky on CI.
+3. **BepInEx core refs** — `BepInEx.dll` + `0Harmony.dll` from the official `BepInEx_win_x64_5.4.23.4.zip` release.
+4. **Reconstruct game layout** — copies the managed assemblies into `<temp>/game/NuclearOption_Data/Managed/` and BepInEx core into `<temp>/game/BepInEx/core/`, then sets `NuclearOptionRoot` so `Sitrep.csproj` HintPaths resolve. This mirrors the local layout in `plugin/Sitrep.csproj` (lines 35–87).
+5. **Build test harness** (`plugin/test/TtsTest/TtsTest.csproj`) as a compile smoke check of the shared `src/**` sources.
+6. **Build plugin Release** (`dotnet build plugin/Sitrep.csproj -c Release`) — the `CreateDistZip` target produces `sitrep-<Version>.zip` (see below).
+7. **Verify zip contents** — a python check asserts the zip contains `Sitrep.dll`, `Microsoft.ML.OnnxRuntime.dll`, `onnxruntime.dll`, and `espeak/espeak-ng.exe`.
+8. **Publish** — artifact upload, then a GitHub Release (only when triggered by a tag).
+
+### Trigger
+
+- Push a `v*` tag (e.g. `v1.1.0`) → workflow builds, uploads an artifact, and creates a GitHub Release with the zip (auto-generated release notes).
+- `workflow_dispatch` (manual run) → builds and uploads the artifact without creating a release.
+- Concurrency: only one release build per ref at a time; newer runs cancel in-progress ones.
+
+### Version bumps
+
+Keep `plugin/Sitrep.csproj` `<Version>` and `plugin/src/MyPluginInfo.cs` `PLUGIN_VERSION` in sync and bump both per release (NOMNOM uses the DLL metadata version).
+
+### Distribution layout (NOMM)
+
+The zip is **flat** — `Sitrep.dll`, dependency DLLs, `onnxruntime.dll`, and `espeak/` at the archive root. NOMM extracts it into `BepInEx/plugins/Sitrep/`. On first run the plugin copies `onnxruntime.dll` to the game root (`EnsureOnnxRuntimeNative`) for native resolution; espeak is found via the `espeak/` folder next to the plugin. The Windows `onnxruntime.dll` is pulled from the NuGet package (`microsoft.ml.onnxruntime/*/runtimes/win-x64/native/`) so Linux CI ships the correct native binary.
+
+### NOMM registry
+
+After publishing a release, register SITREP in the NOMNOM manifest registry (https://github.com/KopterBuzz/NOMNOM) so NOMM can install it.
 
 ---
 
