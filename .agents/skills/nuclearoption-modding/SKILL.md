@@ -203,6 +203,65 @@ For keybindings:
 var key = Config.Bind("Hotkeys", "ActionKey", new KeyboardShortcut(KeyCode.F5));
 ```
 
+## Publishing to NOMM (NOMNOM Registry)
+
+[NOMM](https://github.com/Combat787/NOMM) is the community mod manager; [NOMNOM](https://github.com/KopterBuzz/NOMNOM) is its self-updating package registry. To be installable via NOMM a mod must be registered in a `modManifests/*.json` manifest in the NOMNOM repo.
+
+### Acceptance Policy (required to pass review)
+
+- **Open-source mandate**: any custom DLL/executable must be open-source with no obfuscation. No malicious code, no unwarranted system changes.
+- Releases must be **GitHub Releases** (NOMNOM auto-discovers them via the GitHub API).
+- **One mod per repository** — no multi-mod release repos.
+- The **first release asset** is the one NOMNOM uses. Multi-file mods must ship a compressed archive (zip/rar/7z).
+- Tag must be a parseable version (`1.2.3`, `v1.2.3`, etc.) and the mod must target **BepInEx 5**.
+
+### Release Requirements
+
+The artifact `downloadUrl` points at a GitHub Release asset, and the manifest needs its `sha256:` digest (copy it from the Release page). A CI workflow that builds on `v*` tags and attaches a flat zip is the standard setup — the zip root should be what lands in `BepInEx/plugins/<id>/` (i.e. `YourMod.dll` + deps at the root, `espeak/`-style data folders included).
+
+### Manifest Schema (`modManifests/<id>.json`)
+
+Filename must match `id`; `id` should be the BepInEx plugin assembly name. Minimal example:
+
+```json
+{
+  "id": "YourMod",
+  "displayName": "Your Mod",
+  "description": "What the mod does.",
+  "tags": ["mod", "QoL"],
+  "urls": [
+    { "name": "info", "url": "https://github.com/Owner/YourMod" }
+  ],
+  "authors": ["Owner"],
+  "githubOwner": "Owner",
+  "githubRepoName": "YourMod",
+  "autoUpdateArtifacts": "True",
+  "artifacts": [
+    {
+      "fileName": "YourMod-1.0.0.zip",
+      "version": "1.0.0",
+      "category": "release",
+      "type": "plugin",
+      "gameVersion": "0.34",
+      "downloadUrl": "https://github.com/Owner/YourMod/releases/download/v1.0.0/YourMod-1.0.0.zip",
+      "hash": "sha256:<from release page>"
+    }
+  ]
+}
+```
+
+Key fields:
+- `autoUpdateArtifacts` — `"True"` (string) enables NOMNOM's hourly auto-update; new releases are picked up **without** re-submitting the manifest.
+- `artifact.version` **must match the DLL metadata version** (NOMNOM validates it).
+- `type`: `"plugin"` for BepInEx plugins; `"addOn"` for extensions (voice packs etc.) requiring an `extends` object.
+- Optional: `dependencies`, `incompatibilities` (arrays of `{id, version}`).
+
+### Submission
+
+1. Fork `KopterBuzz/NOMNOM`, add `modManifests/<id>.json`.
+2. PR to `main` — CI validates schema + content (incl. hash), then a human approves.
+3. After merge, NOMM users can find/install the mod. Later updates = just push a new `v*` tag; the hourly auto-update refreshes the artifact.
+
 ## Existing Mod Repos (Reference)
 
 | Mod | Author | Notable For |
@@ -223,6 +282,7 @@ var key = Config.Bind("Hotkeys", "ActionKey", new KeyboardShortcut(KeyCode.F5));
 | Official Discord | https://discord.gg/nuclear-option |
 | Thunderstore | https://thunderstore.io/c/nuclear-option/ |
 | Mod Manager (NOMM) | https://github.com/Combat787/NOMM |
+| Mod Registry (NOMNOM) | https://github.com/KopterBuzz/NOMNOM |
 | Mods Wiki | https://nuclearoptionmods.miraheze.org/ |
 
 ## Common Mistakes
