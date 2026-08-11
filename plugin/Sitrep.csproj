@@ -19,6 +19,11 @@
     <PackageReference Include="System.Net.Http" Version="4.3.*" />
     <PackageReference Include="System.IO.Compression" Version="4.3.*" />
     <PackageReference Include="System.IO.Compression.ZipFile" Version="4.3.*" />
+    <!-- Enables net472 compilation on Linux CI (no .NET Framework targeting pack there) -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies"
+                      Version="1.0.3"
+                      PrivateAssets="all"
+                      Condition="'$(OS)' == 'Unix'" />
   </ItemGroup>
 
   <PropertyGroup>
