@@ -57,6 +57,7 @@ namespace Sitrep
         private void Start()
         {
             _started = true;
+            EnsureOnnxRuntimeNative();
             _config = AppConfig.Load();
 
             try
@@ -119,6 +120,32 @@ namespace Sitrep
                 Logger.LogError($"TTS load failed: {ex.Message}");
             }
             _settings?.RefreshEngineStatus();
+        }
+
+        private static void EnsureOnnxRuntimeNative()
+        {
+            try
+            {
+                var assemblyDir = Path.GetDirectoryName(typeof(SitrepPlugin).Assembly.Location);
+                var native = assemblyDir != null ? Path.Combine(assemblyDir, "onnxruntime.dll") : null;
+                if (native == null || !File.Exists(native)) return;
+
+                var appBase = System.AppDomain.CurrentDomain.BaseDirectory;
+                if (string.IsNullOrEmpty(appBase)) return;
+
+                var target = Path.Combine(appBase, "onnxruntime.dll");
+                var copy = !File.Exists(target)
+                    || new FileInfo(native).LastWriteTimeUtc > new FileInfo(target).LastWriteTimeUtc;
+                if (copy)
+                {
+                    File.Copy(native, target, true);
+                    Logger.LogInfo("Deployed onnxruntime.dll to game root for native resolution");
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Logger?.LogWarning($"EnsureOnnxRuntimeNative failed: {ex.Message}");
+            }
         }
 
         private TtsStatusSnapshot GetTtsStatus()
