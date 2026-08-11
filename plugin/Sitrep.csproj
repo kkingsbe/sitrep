@@ -114,36 +114,34 @@
     <Copy SourceFiles="$(OutputPath)\Sitrep.pdb" DestinationFolder="$(NuclearOptionRoot)\BepInEx\scripts" Condition="Exists('$(OutputPath)\Sitrep.pdb')" SkipUnchangedFiles="true" />
   </Target>
 
-  <!-- Create distribution ZIP with game-mirrored directory structure -->
+  <!-- Create NOMM-compatible distribution ZIP: plugin files flat at the archive root -->
   <Target Name="CreateDistZip" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
     <PropertyGroup>
       <DistBase>$(OutputPath)dist</DistBase>
-      <DistGameDir>$(DistBase)\Nuclear Option</DistGameDir>
-      <DistPluginsDir>$(DistGameDir)\BepInEx\plugins</DistPluginsDir>
       <DistZip>$(OutputPath)sitrep-$(Version).zip</DistZip>
     </PropertyGroup>
 
     <!-- Clean and create staging directory -->
     <RemoveDir Directories="$(DistBase)" />
-    <MakeDir Directories="$(DistPluginsDir)" />
+    <MakeDir Directories="$(DistBase)\espeak" />
 
-    <!-- Copy all managed DLLs to BepInEx/plugins/ (exclude native onnxruntime, pdb) -->
+    <!-- Managed plugin + dependency DLLs at zip root (exclude native onnxruntime here) -->
     <ItemGroup>
-      <_PluginDlls Include="$(OutputPath)\*.dll" Exclude="$(OutputPath)\onnxruntime*.dll" />
+      <_DistManaged Include="$(OutputPath)\*.dll" Exclude="$(OutputPath)\onnxruntime*.dll" />
     </ItemGroup>
-    <Copy SourceFiles="@(_PluginDlls)" DestinationFolder="$(DistPluginsDir)" />
+    <Copy SourceFiles="@(_DistManaged)" DestinationFolder="$(DistBase)" />
 
-    <!-- Copy native onnxruntime DLLs to game root -->
+    <!-- Windows native onnxruntime, sourced from the NuGet package so Linux CI ships win-x64 -->
     <ItemGroup>
-      <_NativeDlls Include="$(OutputPath)\onnxruntime*.dll" />
+      <_DistOnnxNative Include="$(NuGetPackageRoot)/microsoft.ml.onnxruntime/*/runtimes/win-x64/native/onnxruntime.dll" />
     </ItemGroup>
-    <Copy SourceFiles="@(_NativeDlls)" DestinationFolder="$(DistGameDir)" />
+    <Copy SourceFiles="@(_DistOnnxNative)" DestinationFolder="$(DistBase)" />
 
-    <!-- Copy espeak-ng binaries to BepInEx/plugins/espeak/ -->
+    <!-- espeak-ng binaries + data -->
     <ItemGroup>
       <_DistEspeak Include="espeak\**\*" />
     </ItemGroup>
-    <Copy SourceFiles="@(_DistEspeak)" DestinationFolder="$(DistPluginsDir)\espeak\%(RecursiveDir)" />
+    <Copy SourceFiles="@(_DistEspeak)" DestinationFolder="$(DistBase)\espeak\%(RecursiveDir)" />
 
     <!-- Zip the staging directory -->
     <ZipDirectory SourceDirectory="$(DistBase)" DestinationFile="$(DistZip)" Overwrite="true" />
