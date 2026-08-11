@@ -206,7 +206,8 @@ namespace Sitrep.Ui
         public static SliderRow CreateSliderRow(Transform parent, string name, string caption,
             float min, float max, float initial,
             UnityEngine.Events.UnityAction<float> onChanged,
-            System.Func<float, string> format = null)
+            System.Func<float, string> format = null,
+            float? resetValue = null)
         {
             var row = new SliderRow();
             if (format != null) row.Format = format;
@@ -230,16 +231,29 @@ namespace Sitrep.Ui
             capRt.anchorMin = Vector2.zero;
             capRt.anchorMax = new Vector2(1, 1);
             capRt.offsetMin = Vector2.zero;
-            capRt.offsetMax = new Vector2(-50, 0);
+            capRt.offsetMax = new Vector2(resetValue.HasValue ? -92 : -54, 0);
 
             var valTmp = CreateLabel(capGo.transform, "Value", "", 11,
                 UiColors.HudGreen, TextAlignmentOptions.Right, FontStyles.Bold);
             var valRt = Rect(valTmp.gameObject);
             valRt.anchorMin = new Vector2(1, 0);
             valRt.anchorMax = Vector2.one;
-            valRt.offsetMin = new Vector2(-50, 0);
-            valRt.offsetMax = Vector2.zero;
+            valRt.offsetMin = new Vector2(resetValue.HasValue ? -92 : -54, 0);
+            valRt.offsetMax = new Vector2(resetValue.HasValue ? -44 : 0, 0);
             row.ValueLabel = valTmp;
+
+            if (resetValue.HasValue)
+            {
+                var reset = CreateButton(capGo.transform, "Reset", "RESET",
+                    () => row.SetValue(resetValue.Value), fontSize: 7, bold: true,
+                    bgColor: Color.clear, textColor: UiColors.TextMuted);
+                var resetRt = Rect(reset.gameObject);
+                resetRt.anchorMin = new Vector2(1, 0);
+                resetRt.anchorMax = Vector2.one;
+                resetRt.pivot = new Vector2(1, 0.5f);
+                resetRt.sizeDelta = new Vector2(40, 0);
+                resetRt.anchoredPosition = Vector2.zero;
+            }
 
             // slider
             var sliderGo = CreateObject("Slider", root.transform, typeof(Slider));
@@ -279,8 +293,8 @@ namespace Sitrep.Ui
             var haRt = Rect(handleAreaGo);
             haRt.anchorMin = Vector2.zero;
             haRt.anchorMax = Vector2.one;
-            haRt.offsetMin = new Vector2(6, 0);
-            haRt.offsetMax = new Vector2(-6, 0);
+            haRt.offsetMin = new Vector2(7, 0);
+            haRt.offsetMax = new Vector2(-7, 0);
 
             var handleGo = CreateObject("Handle", handleAreaGo.transform, typeof(Image));
             var handleRt = Rect(handleGo);
@@ -305,28 +319,71 @@ namespace Sitrep.Ui
             }));
             row.SetValue(initial, false);
 
-            // min/max range captions under the track ends
-            var rangeGo = CreateObject("Range", root.transform);
-            var rangeLe = rangeGo.AddComponent<LayoutElement>();
-            rangeLe.preferredHeight = 9;
-            var minTmp = CreateLabel(rangeGo.transform, "Min", row.Format(min), 8,
-                UiColors.TextMuted, TextAlignmentOptions.Left);
-            var minRt = Rect(minTmp.gameObject);
-            minRt.anchorMin = Vector2.zero;
-            minRt.anchorMax = new Vector2(0, 1);
-            minRt.pivot = new Vector2(0, 0.5f);
-            minRt.sizeDelta = new Vector2(60, 0);
-            minRt.anchoredPosition = new Vector2(6, 0);
-            var maxTmp = CreateLabel(rangeGo.transform, "Max", row.Format(max), 8,
-                UiColors.TextMuted, TextAlignmentOptions.Right);
-            var maxRt = Rect(maxTmp.gameObject);
-            maxRt.anchorMin = new Vector2(1, 0);
-            maxRt.anchorMax = new Vector2(1, 1);
-            maxRt.pivot = new Vector2(1, 0.5f);
-            maxRt.sizeDelta = new Vector2(60, 0);
-            maxRt.anchoredPosition = new Vector2(-6, 0);
-
             return row;
+        }
+
+        // ---------- compact two-option segmented control ----------
+
+        public sealed class SegmentedControl
+        {
+            public Button FirstButton;
+            public Button SecondButton;
+            public TextMeshProUGUI FirstLabel;
+            public TextMeshProUGUI SecondLabel;
+            public Image FirstBackground;
+            public Image SecondBackground;
+
+            public void SetFirstSelected(bool firstSelected)
+            {
+                Apply(FirstBackground, FirstLabel, firstSelected);
+                Apply(SecondBackground, SecondLabel, !firstSelected);
+            }
+
+            private static void Apply(Image background, TextMeshProUGUI label, bool selected)
+            {
+                background.sprite = TextureFactory.CreateFramedSprite(
+                    selected ? UiColors.SelectionBg : UiColors.BgInset,
+                    selected ? UiColors.HudGreenDim : UiColors.BorderSubtle, 1);
+                background.type = Image.Type.Sliced;
+                background.pixelsPerUnitMultiplier = TextureFactory.FramedPpuMultiplier;
+                background.color = Color.white;
+                label.color = selected ? UiColors.HudGreen : UiColors.TextSecondary;
+            }
+        }
+
+        public static SegmentedControl CreateSegmentedControl(Transform parent, string name,
+            string firstText, string secondText, System.Action<bool> onSelectionChanged)
+        {
+            var root = CreateObject(name, parent);
+            var layout = root.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = 2;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = true;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+
+            var result = new SegmentedControl();
+            result.FirstButton = CreateButton(root.transform, "First", firstText,
+                () =>
+                {
+                    result.SetFirstSelected(true);
+                    onSelectionChanged?.Invoke(true);
+                }, fontSize: 8, bold: true, bgColor: UiColors.BgInset,
+                textColor: UiColors.TextSecondary);
+            result.SecondButton = CreateButton(root.transform, "Second", secondText,
+                () =>
+                {
+                    result.SetFirstSelected(false);
+                    onSelectionChanged?.Invoke(false);
+                }, fontSize: 8, bold: true, bgColor: UiColors.BgInset,
+                textColor: UiColors.TextSecondary);
+            result.FirstButton.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            result.SecondButton.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            result.FirstBackground = result.FirstButton.GetComponent<Image>();
+            result.SecondBackground = result.SecondButton.GetComponent<Image>();
+            result.FirstLabel = result.FirstButton.GetComponentInChildren<TextMeshProUGUI>();
+            result.SecondLabel = result.SecondButton.GetComponentInChildren<TextMeshProUGUI>();
+            return result;
         }
 
         // ---------- input field ----------

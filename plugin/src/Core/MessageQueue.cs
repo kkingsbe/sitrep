@@ -26,7 +26,7 @@ namespace Sitrep.Core
     public class MessageQueue : IDisposable
     {
         private readonly ConcurrentQueue<ChatMessage> _queue = new();
-        private readonly TtsEngine _tts;
+        private TtsEngine _tts;
         private readonly AudioPlayer _audio;
         private readonly AppConfig _config;
         private readonly AutoResetEvent _signal = new(false);
@@ -61,6 +61,12 @@ namespace Sitrep.Core
             _worker.Start();
         }
 
+        public void SetTtsEngine(TtsEngine tts)
+        {
+            Interlocked.Exchange(ref _tts, tts);
+            _signal.Set();
+        }
+
         private void ProcessLoop()
         {
             while (!_cts.IsCancellationRequested)
@@ -73,16 +79,15 @@ namespace Sitrep.Core
 
                     if (_config.BlacklistedPlayers.Contains(player)) continue;
 
-                    if (_tts == null || !_tts.IsLoaded) continue;
-
-                    if (_tts == null) continue;
+                    var tts = _tts;
+                    if (tts == null || !tts.IsLoaded) continue;
 
                     var voice = !string.IsNullOrEmpty(msg.VoiceId)
                         ? msg.VoiceId
                         : VoiceResolver.Resolve(_config, player);
                     var dsp = VoiceResolver.ResolveDsp(_config, player);
 
-                    var samples = _tts.Synthesize(msg.Message, voice, _config.Speed);
+                    var samples = tts.Synthesize(msg.Message, voice, _config.Speed);
 
                     if (_audio != null)
                     {

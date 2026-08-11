@@ -8,7 +8,7 @@ A BepInEx plugin for Nuclear Option that reads in-game chat aloud via Kokoro TTS
 - 28 Kokoro TTS voices (male/female, English) via ONNX Runtime
 - Per-player voice overrides, voice favorites, player blacklist
 - Multi-stage radio DSP: HPF → compressor → saturation → LPF + peak → noise/hum/flutter/dropouts → CVSD bitcrush
-- Cockpit/HUD-style uGUI chat overlay + IMGUI settings panel
+- Cockpit/HUD-style uGUI chat overlay + tabbed uGUI settings console
 - Configurable speed, volume, signal quality, DSP depth, UI scale
 - JSON config at `%APPDATA%/sitrep/config.json`
 - Auto-downloads TTS model files from GitHub releases on first launch
@@ -57,7 +57,7 @@ To override the game path locally without an env var, copy `plugin/Directory.Bui
 
 - Open chat in-game — messages are read aloud with the selected voice
 - Press **F6** (with [BepInEx.Debug ScriptEngine](https://github.com/BepInEx/BepInEx.Debug) r11.1 installed) to hot-reload the plugin from `BepInEx/scripts/`
-- The in-game IMGUI settings panel lets you change voice, speed, volume, signal quality, and per-player overrides
+- Open the in-game settings console from ModBar's **SIT** item or press **Ctrl+F1** / **Ctrl+Insert**. The console controls voice, speed, volume, radio signal, and per-player overrides.
 
 ## Development
 

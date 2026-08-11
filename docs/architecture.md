@@ -22,12 +22,12 @@ Speaker/headphones
 ```
 
 1. **Plugin** (`SitrepPlugin.cs`): BepInEx plugin Harmony-patches `ChatManager` to intercept chat messages in-memory.
-2. **MessageQueue** (`src/Core/MessageQueue.cs`): Background thread applies the blacklist filter and per-player voice/DSP overrides, then enqueues TTS synthesis jobs.
+2. **MessageQueue** (`src/Core/MessageQueue.cs`): Background thread applies the blacklist filter and per-player voice/DSP overrides, then enqueues TTS synthesis jobs. Its engine reference can be replaced after a first-run model download completes.
 3. **TtsEngine** (`src/Tts/TtsEngine.cs`): Kokoro ONNX pipeline — loads voice embeddings from a ZIP of NPY files, phonemizes text via an espeak-ng subprocess, runs `session.Run()` inference, and returns `float[]` at 24 kHz.
 4. **Audio** (`src/Audio/AudioPlayer.cs`): NAudio `WaveOutEvent` playback. `RadioChannel.cs` provides the multi-stage radio DSP chain.
 5. **Config** (`src/Config/AppConfig.cs`): JSON persistence at `%APPDATA%/sitrep/config.json`.
 6. **Download** (`src/Download/ModelDownloader.cs`): Downloads TTS model files from GitHub releases with progress callbacks.
-7. **UI**: uGUI `ChatOverlay` (in-game chat log canvas) + tabbed uGUI `SettingsPanel` comms console (voice browser, radio DSP, player overrides, overlay controls).
+7. **UI**: uGUI `ChatOverlay` (in-game chat log canvas) + tabbed uGUI `SettingsPanel` comms console (voice browser, radio DSP, player overrides, overlay controls). `UiPresentationPolicy` owns deterministic preview, preset, and engine-status presentation rules without depending on Unity.
 
 ## Component Layout
 
@@ -49,7 +49,15 @@ Speaker/headphones
 | `plugin/src/Ui/ChatOverlay.cs` | uGUI cockpit/HUD chat log overlay (max 200 entries, auto-scroll) |
 | `plugin/src/Ui/SettingsPanel.cs` | Tabbed uGUI comms console for voice, radio, players, and overlay settings |
 | `plugin/src/Ui/UiFactory.cs` | Reusable programmatic uGUI control builders for the comms console |
+| `plugin/src/Ui/UiPresentationPolicy.cs` | Unity-free preview-mode, radio-preset, and TTS-status presentation rules |
 | `plugin/test/TtsTest/` | Standalone TTS + DSP test harness (links plugin sources) |
+| `plugin/test/Sitrep.UiContractTests/` | .NET 8 contract tests for Unity-free UI presentation rules |
+
+## Settings Console State Flow
+
+`SettingsPanel` owns a session-only Clean/Radio preview mode. Both the footer Preview action and each voice-row speaker pass an explicit radio override through `SitrepPlugin.TestVoice` to `MessageQueue`, so samples always use the mode shown in the footer. This preview choice does not modify the saved global radio setting.
+
+The Radio tab derives its selected preset from `radio_effect`, `signal_quality`, and `dsp_depth`. Clean is the sole bypass state; exact preset values select their named card, while manual values display Custom. The header reads a `TtsStatusSnapshot` supplied by `SitrepPlugin`, distinguishing model download/loading, ready, and actionable error states.
 
 ## Audio DSP Chain
 

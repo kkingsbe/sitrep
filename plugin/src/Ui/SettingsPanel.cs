@@ -18,7 +18,7 @@ namespace Sitrep.Ui
         public static SettingsPanel Active { get; private set; }
 
         private const float PanelWidth = 600f;
-        private const float PanelHeight = 660f;
+        private const float PanelHeight = 520f;
         private const float HeaderHeight = 40f;
         private const float TabBarHeight = 34f;
         private const float FooterHeight = 44f;
@@ -29,6 +29,7 @@ namespace Sitrep.Ui
         private readonly AppConfig _config;
         private readonly System.Action<string, bool?> _previewCallback;
         private readonly System.Action<bool> _onChatToggle;
+        private readonly System.Func<TtsStatusSnapshot> _statusProvider;
 
         private bool _visible = true;
         private bool _dirty;
@@ -43,6 +44,10 @@ namespace Sitrep.Ui
         private GameObject[] _pages;
         private TextMeshProUGUI[] _tabLabels;
         private GameObject[] _tabUnderlines;
+        private RawImage _statusDot;
+        private TextMeshProUGUI _statusLabel;
+        private GameObject _statusPopover;
+        private TextMeshProUGUI _statusDetail;
 
         // voice tab
         private VoiceFilter _voiceFilter = VoiceFilter.All;
@@ -61,6 +66,7 @@ namespace Sitrep.Ui
         private UiFactory.SliderRow _qualitySlider;
         private UiFactory.SliderRow _depthSlider;
         private readonly List<PresetRefs> _presets = new List<PresetRefs>();
+        private TextMeshProUGUI _customPresetLabel;
 
         // players tab
         private RectTransform _playersContent;
@@ -72,30 +78,33 @@ namespace Sitrep.Ui
         private TextMeshProUGUI _footerStatus;
         private Button _saveButton;
         private TextMeshProUGUI _saveLabel;
-        private TextMeshProUGUI _testLabel;
+        private PreviewMode _previewMode;
+        private UiFactory.SegmentedControl _previewModeControl;
 
         private class VoiceRowRefs
         {
             public string VoiceId;
             public Image Background;
             public Button Button;
-            public TextMeshProUGUI StarLabel;
+            public RawImage FavoriteIcon;
         }
 
         private class PresetRefs
         {
-            public float Quality;
-            public float Depth;
+            public RadioPreset Preset;
             public Image Background;
             public TextMeshProUGUI Label;
         }
 
         public SettingsPanel(AppConfig config, System.Action<string, bool?> previewCallback,
-            System.Action<bool> onChatToggle = null)
+            System.Action<bool> onChatToggle = null,
+            System.Func<TtsStatusSnapshot> statusProvider = null)
         {
             _config = config;
             _previewCallback = previewCallback;
             _onChatToggle = onChatToggle;
+            _statusProvider = statusProvider;
+            _previewMode = config.RadioEffect ? PreviewMode.Radio : PreviewMode.Clean;
         }
 
         // ---------------------------------------------------------------- create
@@ -134,7 +143,7 @@ namespace Sitrep.Ui
             // main panel
             // main panel — 9-slice frame: border stays exactly 3 canvas units
             // at any size, so it can never stretch into the 10-unit padding
-            var panelImg = UiFactory.CreatePanel(_root.transform, "Panel", UiColors.BgPanel, UiColors.BorderPanel, 3);
+            var panelImg = UiFactory.CreatePanel(_root.transform, "Panel", UiColors.BgPanel, UiColors.BorderPanel, 1);
             _panelRt = panelImg.rectTransform;
             _panelRt.anchorMin = new Vector2(0.5f, 0.5f);
             _panelRt.anchorMax = new Vector2(0.5f, 0.5f);
@@ -150,6 +159,7 @@ namespace Sitrep.Ui
             SelectTab(Tab.Voice);
             ApplyUiScale(_config.UiScale);
             RefreshFooterStatus();
+            RefreshEngineStatus();
         }
 
         private void BuildHeader()
@@ -184,7 +194,7 @@ namespace Sitrep.Ui
 
             // title, left aligned
             var title = UiFactory.CreateLabel(headerGo.transform, "Title", "SITREP COMMS CONSOLE",
-                15, UiColors.HudGreen, TextAlignmentOptions.Left, FontStyles.Bold);
+                14, UiColors.HudGreen, TextAlignmentOptions.Left, FontStyles.Bold);
             var titleRt = UiFactory.Rect(title.gameObject);
             titleRt.anchorMin = Vector2.zero;
             titleRt.anchorMax = Vector2.one;
@@ -198,20 +208,45 @@ namespace Sitrep.Ui
             dotRt.anchorMax = new Vector2(1, 0.5f);
             dotRt.pivot = new Vector2(1, 0.5f);
             dotRt.sizeDelta = new Vector2(8, 8);
-            dotRt.anchoredPosition = new Vector2(-84, 0);
+            dotRt.anchoredPosition = new Vector2(-114, 0);
             var dot = dotGo.GetComponent<RawImage>();
             dot.texture = TextureFactory.CreateCircleTexture(8);
             dot.color = UiColors.HudGreen;
             dot.raycastTarget = false;
+            _statusDot = dot;
 
-            var status = UiFactory.CreateLabel(headerGo.transform, "Status", "READY",
+            var status = UiFactory.CreateLabel(headerGo.transform, "Status", "TTS LOADING",
                 9, UiColors.TextSecondary, TextAlignmentOptions.Left, FontStyles.Bold);
             var statusRt = UiFactory.Rect(status.gameObject);
             statusRt.anchorMin = new Vector2(1, 0);
             statusRt.anchorMax = new Vector2(1, 1);
             statusRt.pivot = new Vector2(1, 0.5f);
-            statusRt.sizeDelta = new Vector2(36, 0);
+            statusRt.sizeDelta = new Vector2(66, 0);
             statusRt.anchoredPosition = new Vector2(-44, 0);
+            _statusLabel = status;
+
+            var statusBtn = UiFactory.CreateButton(headerGo.transform, "StatusButton", "",
+                ToggleStatusPopover, bgColor: Color.clear);
+            var statusBtnRt = UiFactory.Rect(statusBtn.gameObject);
+            statusBtnRt.anchorMin = new Vector2(1, 0);
+            statusBtnRt.anchorMax = Vector2.one;
+            statusBtnRt.pivot = new Vector2(1, 0.5f);
+            statusBtnRt.sizeDelta = new Vector2(92, 0);
+            statusBtnRt.anchoredPosition = new Vector2(-38, 0);
+
+            _statusPopover = UiFactory.CreatePanel(_panelRt, "StatusPopover",
+                UiColors.BgPanelRaised, UiColors.BorderPanel, 1).gameObject;
+            var popoverRt = UiFactory.Rect(_statusPopover);
+            popoverRt.anchorMin = new Vector2(1, 1);
+            popoverRt.anchorMax = new Vector2(1, 1);
+            popoverRt.pivot = new Vector2(1, 1);
+            popoverRt.sizeDelta = new Vector2(260, 48);
+            popoverRt.anchoredPosition = new Vector2(-38, -HeaderHeight + 1);
+            _statusDetail = UiFactory.CreateLabel(_statusPopover.transform, "Detail", "",
+                9, UiColors.TextSecondary, TextAlignmentOptions.Left);
+            UiFactory.Fill(_statusDetail.gameObject, 10, 7, 10, 7);
+            _statusDetail.enableWordWrapping = true;
+            _statusPopover.SetActive(false);
 
             // close button
             var closeBtn = UiFactory.CreateButton(headerGo.transform, "CloseBtn", "X",
@@ -227,6 +262,39 @@ namespace Sitrep.Ui
             // whole header is the drag handle
             var drag = headerGo.AddComponent<WindowDragHandler>();
             drag.Init(_panelRt, _root.GetComponent<RectTransform>());
+        }
+
+        private void ToggleStatusPopover()
+        {
+            if (_statusPopover == null) return;
+            RefreshEngineStatus();
+            _statusPopover.SetActive(!_statusPopover.activeSelf);
+            if (_statusPopover.activeSelf)
+                _statusPopover.transform.SetAsLastSibling();
+        }
+
+        public void RefreshEngineStatus()
+        {
+            if (_statusLabel == null || _statusDot == null) return;
+            var snapshot = _statusProvider != null
+                ? _statusProvider()
+                : new TtsStatusSnapshot(TtsUiState.Loading, "Initializing TTS engine.");
+            Color color = StatusColor(snapshot.State);
+            _statusLabel.text = UiPresentationPolicy.StatusLabel(snapshot.State);
+            _statusLabel.color = color;
+            _statusDot.color = color;
+            if (_statusDetail != null)
+                _statusDetail.text = snapshot.Detail;
+        }
+
+        private static Color StatusColor(TtsUiState state)
+        {
+            switch (state)
+            {
+                case TtsUiState.Ready: return UiColors.HudGreen;
+                case TtsUiState.Error: return UiColors.HudRed;
+                default: return UiColors.HudAmber;
+            }
         }
 
         private void BuildTabBar()
@@ -278,7 +346,7 @@ namespace Sitrep.Ui
                 btn.colors = cb;
                 btn.onClick.AddListener(new UnityEngine.Events.UnityAction(() => SelectTab((Tab)idx)));
 
-                _tabLabels[i] = UiFactory.CreateLabel(go.transform, "Label", names[i], 11,
+                _tabLabels[i] = UiFactory.CreateLabel(go.transform, "Label", names[i], 10,
                     UiColors.TextSecondary, TextAlignmentOptions.Center, FontStyles.Bold);
                 UiFactory.Fill(_tabLabels[i].gameObject, 4, 0, 4, 0);
 
@@ -340,28 +408,50 @@ namespace Sitrep.Ui
             divRt.sizeDelta = new Vector2(0, 1);
             divRt.anchoredPosition = Vector2.zero;
 
+            var shortcut = UiFactory.CreateLabel(footerGo.transform, "Shortcut",
+                "SIT / CTRL+F1 CLOSES", 8, UiColors.TextMuted,
+                TextAlignmentOptions.Left, FontStyles.Bold);
+            var shortcutRt = UiFactory.Rect(shortcut.gameObject);
+            shortcutRt.anchorMin = new Vector2(0, 0);
+            shortcutRt.anchorMax = new Vector2(0, 1);
+            shortcutRt.pivot = new Vector2(0, 0.5f);
+            shortcutRt.sizeDelta = new Vector2(126, 0);
+            shortcutRt.anchoredPosition = new Vector2(14, 0);
+
             _footerStatus = UiFactory.CreateLabel(footerGo.transform, "StatusLabel", "",
-                11, UiColors.HudGreen, TextAlignmentOptions.Left, FontStyles.Bold);
+                8, UiColors.HudAmber, TextAlignmentOptions.Left, FontStyles.Bold);
             var statusRt = UiFactory.Rect(_footerStatus.gameObject);
             statusRt.anchorMin = new Vector2(0, 0);
             statusRt.anchorMax = new Vector2(0, 1);
             statusRt.pivot = new Vector2(0, 0.5f);
-            statusRt.sizeDelta = new Vector2(240, 0);
-            statusRt.anchoredPosition = new Vector2(14, 0);
+            statusRt.sizeDelta = new Vector2(98, 0);
+            statusRt.anchoredPosition = new Vector2(140, 0);
 
-            var testBtn = UiFactory.CreateButton(footerGo.transform, "TestVoiceBtn", "TEST VOICE",
-                () => Preview(_config.SelectedVoice, _currentTab == Tab.Radio ? (bool?)true : null),
-                fontSize: 11, bold: true, bgColor: UiColors.BgPanelRaised);
-            _testLabel = testBtn.GetComponentInChildren<TextMeshProUGUI>();
-            var testRt = UiFactory.Rect(testBtn.gameObject);
-            testRt.anchorMin = new Vector2(1, 0.5f);
-            testRt.anchorMax = new Vector2(1, 0.5f);
-            testRt.pivot = new Vector2(1, 0.5f);
-            testRt.sizeDelta = new Vector2(104, 26);
-            testRt.anchoredPosition = new Vector2(-104, 0);
+            _previewModeControl = UiFactory.CreateSegmentedControl(footerGo.transform,
+                "PreviewMode", "CLEAN", "RADIO", firstSelected =>
+                {
+                    _previewMode = firstSelected ? PreviewMode.Clean : PreviewMode.Radio;
+                });
+            var modeRt = UiFactory.Rect(_previewModeControl.FirstButton.transform.parent.gameObject);
+            modeRt.anchorMin = new Vector2(1, 0.5f);
+            modeRt.anchorMax = new Vector2(1, 0.5f);
+            modeRt.pivot = new Vector2(1, 0.5f);
+            modeRt.sizeDelta = new Vector2(108, 26);
+            modeRt.anchoredPosition = new Vector2(-202, 0);
+            _previewModeControl.SetFirstSelected(_previewMode == PreviewMode.Clean);
 
-            var saveBtn = UiFactory.CreateButton(footerGo.transform, "SaveBtn", "SAVE",
-                SaveConfig, fontSize: 11, bold: true,
+            var previewBtn = UiFactory.CreateButton(footerGo.transform, "PreviewBtn",
+                UiPresentationPolicy.PreviewLabel, () => Preview(_config.SelectedVoice),
+                fontSize: 9, bold: true, bgColor: UiColors.BgPanelRaised);
+            var previewRt = UiFactory.Rect(previewBtn.gameObject);
+            previewRt.anchorMin = new Vector2(1, 0.5f);
+            previewRt.anchorMax = new Vector2(1, 0.5f);
+            previewRt.pivot = new Vector2(1, 0.5f);
+            previewRt.sizeDelta = new Vector2(82, 26);
+            previewRt.anchoredPosition = new Vector2(-108, 0);
+
+            var saveBtn = UiFactory.CreateButton(footerGo.transform, "SaveBtn", "SAVE CHANGES",
+                SaveConfig, fontSize: 9, bold: true,
                 bgColor: UiColors.BorderPanel, textColor: UiColors.HudGreen);
             _saveButton = saveBtn;
             _saveLabel = saveBtn.GetComponentInChildren<TextMeshProUGUI>();
@@ -369,8 +459,8 @@ namespace Sitrep.Ui
             saveRt.anchorMin = new Vector2(1, 0.5f);
             saveRt.anchorMax = new Vector2(1, 0.5f);
             saveRt.pivot = new Vector2(1, 0.5f);
-            saveRt.sizeDelta = new Vector2(84, 26);
-            saveRt.anchoredPosition = new Vector2(-12, 0);
+            saveRt.sizeDelta = new Vector2(94, 26);
+            saveRt.anchoredPosition = new Vector2(-8, 0);
         }
 
         // ---------------------------------------------------------------- voice tab
@@ -452,31 +542,21 @@ namespace Sitrep.Ui
             rrt.offsetMax = Vector2.zero;
 
             var vlg = rightPane.gameObject.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(14, 14, 12, 12);
-            vlg.spacing = 6;
+            vlg.padding = new RectOffset(12, 12, 10, 10);
+            vlg.spacing = 5;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
             vlg.childControlWidth = true;
             vlg.childControlHeight = true;
             vlg.childAlignment = TextAnchor.UpperLeft;
 
-            var selCaption = UiFactory.CreateLabel(rightPane.transform, "SelCaption", "SELECTED VOICE",
-                10, UiColors.TextSecondary, TextAlignmentOptions.Left, FontStyles.Bold);
-            AddLayout(selCaption.gameObject, preferredHeight: 14);
-
-            _selNameLabel = UiFactory.CreateLabel(rightPane.transform, "SelName", "-",
-                18, UiColors.HudGreen, TextAlignmentOptions.Left, FontStyles.Bold);
-            AddLayout(_selNameLabel.gameObject, preferredHeight: 24);
-
-            _selMetaLabel = UiFactory.CreateLabel(rightPane.transform, "SelMeta", "-",
-                10, UiColors.TextSecondary, TextAlignmentOptions.Left);
-            AddLayout(_selMetaLabel.gameObject, preferredHeight: 14);
-
-            var sep = UiFactory.CreateBar(rightPane.transform, "Sep", UiColors.BorderSubtle);
-            AddLayout(sep.gameObject, preferredHeight: 1);
+            var defaultsCaption = UiFactory.CreateLabel(rightPane.transform, "DefaultsCaption",
+                "PLAYBACK DEFAULTS", 9, UiColors.TextSecondary,
+                TextAlignmentOptions.Left, FontStyles.Bold);
+            AddLayout(defaultsCaption.gameObject, preferredHeight: 14);
 
             var autoToggle = UiFactory.CreateToggleRow(rightPane.transform, "AutoAssign",
-                "AUTO-ASSIGN VOICES", _config.AutoAssignVoices,
+                "AUTO-ASSIGN PLAYER VOICES", _config.AutoAssignVoices,
                 new UnityEngine.Events.UnityAction<bool>(val =>
                 {
                     _config.AutoAssignVoices = val;
@@ -485,29 +565,47 @@ namespace Sitrep.Ui
             AddLayout(autoToggle.gameObject, preferredHeight: 22);
 
             var autoSub = UiFactory.CreateLabel(rightPane.transform, "AutoAssignSub",
-                "Gives each player without an override a random voice.", 9,
+                "Assigns a stable voice to players without an override.", 8,
                 UiColors.TextMuted, TextAlignmentOptions.Left);
-            AddLayout(autoSub.gameObject, preferredHeight: 12);
+            autoSub.enableWordWrapping = true;
+            AddLayout(autoSub.gameObject, preferredHeight: 24);
 
-            _speedSlider = UiFactory.CreateSliderRow(rightPane.transform, "SpeedRow", "Speed",
+            _speedSlider = UiFactory.CreateSliderRow(rightPane.transform, "SpeedRow",
+                "Speed (0.50-2.00x)",
                 0.5f, 2f, _config.Speed,
                 new UnityEngine.Events.UnityAction<float>(val =>
                 {
                     _config.Speed = val;
                     MarkDirty();
                 }),
-                f => $"x{f:0.00}");
-            AddLayout(_speedSlider.Slider.transform.parent.gameObject, preferredHeight: 44);
+                f => $"{f:0.00}x", resetValue: 1.0f);
+            AddLayout(_speedSlider.Slider.transform.parent.gameObject, preferredHeight: 34);
 
-            _volumeSlider = UiFactory.CreateSliderRow(rightPane.transform, "VolumeRow", "Volume",
+            _volumeSlider = UiFactory.CreateSliderRow(rightPane.transform, "VolumeRow",
+                "Master volume (0.00-10.00)",
                 0f, 10f, _config.Volume,
                 new UnityEngine.Events.UnityAction<float>(val =>
                 {
                     _config.Volume = val;
                     MarkDirty();
                 }),
-                f => f.ToString("0.00"));
-            AddLayout(_volumeSlider.Slider.transform.parent.gameObject, preferredHeight: 44);
+                f => f.ToString("0.00"), resetValue: 3.0f);
+            AddLayout(_volumeSlider.Slider.transform.parent.gameObject, preferredHeight: 34);
+
+            var sep = UiFactory.CreateBar(rightPane.transform, "Sep", UiColors.BorderSubtle);
+            AddLayout(sep.gameObject, preferredHeight: 1);
+
+            var selCaption = UiFactory.CreateLabel(rightPane.transform, "SelCaption", "SELECTED VOICE",
+                9, UiColors.TextSecondary, TextAlignmentOptions.Left, FontStyles.Bold);
+            AddLayout(selCaption.gameObject, preferredHeight: 14);
+
+            _selNameLabel = UiFactory.CreateLabel(rightPane.transform, "SelName", "-",
+                15, UiColors.HudGreen, TextAlignmentOptions.Left, FontStyles.Bold);
+            AddLayout(_selNameLabel.gameObject, preferredHeight: 21);
+
+            _selMetaLabel = UiFactory.CreateLabel(rightPane.transform, "SelMeta", "-",
+                9, UiColors.TextSecondary, TextAlignmentOptions.Left);
+            AddLayout(_selMetaLabel.gameObject, preferredHeight: 14);
 
             // favourite toggle for the currently selected voice
             var favBtn = UiFactory.CreateButton(rightPane.transform, "FavVoice", "ADD TO FAVORITES",
@@ -515,33 +613,6 @@ namespace Sitrep.Ui
                 bgColor: UiColors.BgInset, textColor: UiColors.TextSecondary);
             AddLayout(favBtn.gameObject, preferredHeight: 24);
             _favVoiceLabel = favBtn.GetComponentInChildren<TextMeshProUGUI>();
-
-            // Preview buttons: excluded from the pane's VerticalLayoutGroup and
-            // anchored to the pane bottom directly. The flexible-spacer approach
-            // proved unreliable here; explicit anchors cannot be misdistributed.
-            var previewRow = UiFactory.CreateObject("PreviewRow", rightPane.transform);
-            previewRow.AddComponent<LayoutElement>().ignoreLayout = true;
-            var previewRt = UiFactory.Rect(previewRow);
-            previewRt.anchorMin = new Vector2(0, 0);
-            previewRt.anchorMax = new Vector2(1, 0);
-            previewRt.pivot = new Vector2(0.5f, 0);
-            previewRt.sizeDelta = new Vector2(-28, 30);
-            previewRt.anchoredPosition = new Vector2(0, 12);
-            var previewHlg = previewRow.AddComponent<HorizontalLayoutGroup>();
-            previewHlg.spacing = 8;
-            previewHlg.childForceExpandWidth = true;
-            previewHlg.childForceExpandHeight = true;
-            previewHlg.childControlWidth = true;
-            previewHlg.childControlHeight = true;
-
-            var cleanBtn = UiFactory.CreateButton(previewRow.transform, "PreviewClean", "PREVIEW CLEAN",
-                () => Preview(_config.SelectedVoice, false), fontSize: 10, bold: true,
-                bgColor: UiColors.BgInset);
-            cleanBtn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1;
-            var radioBtn = UiFactory.CreateButton(previewRow.transform, "PreviewRadio", "PREVIEW RADIO",
-                () => Preview(_config.SelectedVoice, true), fontSize: 10, bold: true,
-                bgColor: UiColors.BgInset);
-            radioBtn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1;
 
             RebuildVoiceList(false);
             RefreshSelectedVoiceDetails();
@@ -656,11 +727,9 @@ namespace Sitrep.Ui
             const float StarWidth = 22f;
             const float PreviewWidth = 24f;
 
-            // favorite toggle (ASCII star for TMP font safety)
-            var starBtn = UiFactory.CreateButton(rowGo.transform, "Fav", "*",
-                () => ToggleFavorite(voiceId), fontSize: 15, bold: true,
-                bgColor: Color.clear,
-                textColor: isFav ? UiColors.HudAmber : UiColors.TextMuted);
+            // Procedural favorite glyph keeps filled/outline state independent of font coverage.
+            var starBtn = UiFactory.CreateButton(rowGo.transform, "Fav", "",
+                () => ToggleFavorite(voiceId), bgColor: Color.clear);
             var starCb = starBtn.colors;
             starCb.normalColor = Color.clear;
             starCb.highlightedColor = new Color(1f, 1f, 1f, 0.08f);
@@ -672,7 +741,17 @@ namespace Sitrep.Ui
             starRt.pivot = new Vector2(0, 0.5f);
             starRt.sizeDelta = new Vector2(StarWidth, 0);
             starRt.anchoredPosition = new Vector2(2, 0);
-            var starLabel = starBtn.GetComponentInChildren<TextMeshProUGUI>();
+            var favoriteGo = UiFactory.CreateObject("Icon", starBtn.transform, typeof(RawImage));
+            var favoriteRt = UiFactory.Rect(favoriteGo);
+            favoriteRt.anchorMin = new Vector2(0.5f, 0.5f);
+            favoriteRt.anchorMax = new Vector2(0.5f, 0.5f);
+            favoriteRt.pivot = new Vector2(0.5f, 0.5f);
+            favoriteRt.sizeDelta = new Vector2(14, 14);
+            favoriteRt.anchoredPosition = Vector2.zero;
+            var favoriteIcon = favoriteGo.GetComponent<RawImage>();
+            favoriteIcon.texture = TextureFactory.CreateFavoriteTexture(isFav);
+            favoriteIcon.color = isFav ? UiColors.HudAmber : UiColors.TextMuted;
+            favoriteIcon.raycastTarget = false;
 
             // name + metadata (ellipsis-truncated on the right within its own rect)
             var metaColor = UiColors.TextSecondary.ToHex();
@@ -680,6 +759,7 @@ namespace Sitrep.Ui
                 $"<b>{voice.Name}</b>  <color=#{metaColor}>{voice.Id} · {voice.Gender}</color>",
                 12, UiColors.TextPrimary, TextAlignmentOptions.Left);
             nameTmp.enableWordWrapping = false;
+            nameTmp.text = $"<b>{voice.Name}</b>";
             nameTmp.overflowMode = TextOverflowModes.Ellipsis;
             var nameRt = UiFactory.Rect(nameTmp.gameObject);
             nameRt.anchorMin = Vector2.zero;
@@ -689,7 +769,7 @@ namespace Sitrep.Ui
 
             // per-voice preview button (speaker glyph: ">" read as drill-down, not playback)
             var prevBtn = UiFactory.CreateButton(rowGo.transform, "Preview", "",
-                () => Preview(voiceId, null), fontSize: 12, bold: true,
+                () => Preview(voiceId), fontSize: 12, bold: true,
                 bgColor: Color.clear, textColor: UiColors.TextSecondary);
             var prevCb = prevBtn.colors;
             prevCb.normalColor = Color.clear;
@@ -720,7 +800,7 @@ namespace Sitrep.Ui
                 VoiceId = voice.Id,
                 Background = rowImg,
                 Button = rowBtn,
-                StarLabel = starLabel
+                FavoriteIcon = favoriteIcon
             });
         }
 
@@ -749,9 +829,12 @@ namespace Sitrep.Ui
             {
                 foreach (var row in _voiceRows)
                 {
-                    if (row.VoiceId == voiceId && row.StarLabel != null)
-                        row.StarLabel.color = _config.FavoriteVoices.Contains(voiceId)
-                            ? UiColors.HudAmber : UiColors.TextMuted;
+                    if (row.VoiceId == voiceId && row.FavoriteIcon != null)
+                    {
+                        bool favorite = _config.FavoriteVoices.Contains(voiceId);
+                        row.FavoriteIcon.texture = TextureFactory.CreateFavoriteTexture(favorite);
+                        row.FavoriteIcon.color = favorite ? UiColors.HudAmber : UiColors.TextMuted;
+                    }
                 }
             }
             RefreshSelectedVoiceDetails();
@@ -802,33 +885,27 @@ namespace Sitrep.Ui
 
             var vlg = pane.gameObject.AddComponent<VerticalLayoutGroup>();
             vlg.padding = new RectOffset(16, 16, 14, 14);
-            vlg.spacing = 8;
+            vlg.spacing = 7;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
             vlg.childControlWidth = true;
             vlg.childControlHeight = true;
             vlg.childAlignment = TextAnchor.UpperLeft;
 
-            var radioToggle = UiFactory.CreateToggleRow(pane.transform, "RadioEffect",
-                "RADIO EFFECT", _config.RadioEffect,
-                new UnityEngine.Events.UnityAction<bool>(val =>
-                {
-                    _config.RadioEffect = val;
-                    MarkDirty();
-                }));
-            AddLayout(radioToggle.gameObject, preferredHeight: 22);
-
-            var radioSub = UiFactory.CreateLabel(pane.transform, "RadioEffectSub",
-                "Applies radio DSP to all spoken chat.", 9,
-                UiColors.TextMuted, TextAlignmentOptions.Left);
-            AddLayout(radioSub.gameObject, preferredHeight: 12);
-
             var presetCaption = UiFactory.CreateLabel(pane.transform, "PresetCaption", "PRESETS",
                 10, UiColors.TextSecondary, TextAlignmentOptions.Left, FontStyles.Bold);
             AddLayout(presetCaption.gameObject, preferredHeight: 14);
+            _customPresetLabel = UiFactory.CreateLabel(presetCaption.transform, "Custom", "CUSTOM",
+                8, UiColors.HudAmber, TextAlignmentOptions.Right, FontStyles.Bold);
+            var customRt = UiFactory.Rect(_customPresetLabel.gameObject);
+            customRt.anchorMin = new Vector2(1, 0);
+            customRt.anchorMax = Vector2.one;
+            customRt.pivot = new Vector2(1, 0.5f);
+            customRt.sizeDelta = new Vector2(64, 0);
+            customRt.anchoredPosition = Vector2.zero;
 
             var presetRow = UiFactory.CreateObject("PresetRow", pane.transform);
-            AddLayout(presetRow, preferredHeight: 40);
+            AddLayout(presetRow, preferredHeight: 46);
             var presetHlg = presetRow.AddComponent<HorizontalLayoutGroup>();
             presetHlg.spacing = 6;
             presetHlg.childForceExpandWidth = true;
@@ -836,45 +913,57 @@ namespace Sitrep.Ui
             presetHlg.childControlWidth = true;
             presetHlg.childControlHeight = true;
 
-            AddPresetCard(presetRow.transform, "CLEAN", "NO FX", 1.0f, 0.0f);
-            AddPresetCard(presetRow.transform, "FIELD RADIO", "CLEAR", 0.70f, 1.0f);
-            AddPresetCard(presetRow.transform, "DAMAGED", "DEGRADED", 0.35f, 1.0f);
-            AddPresetCard(presetRow.transform, "DEEP STATIC", "BARELY AUDIBLE", 0.15f, 1.0f);
+            AddPresetCard(presetRow.transform, "CLEAN", "NO FX", RadioPreset.Clean);
+            AddPresetCard(presetRow.transform, "FIELD RADIO", "CLEAR", RadioPreset.FieldRadio);
+            AddPresetCard(presetRow.transform, "DAMAGED", "DEGRADED", RadioPreset.Damaged);
+            AddPresetCard(presetRow.transform, "DEEP STATIC", "BARELY AUDIBLE", RadioPreset.DeepStatic);
 
-            _qualitySlider = UiFactory.CreateSliderRow(pane.transform, "QualityRow", "Signal quality",
+            _qualitySlider = UiFactory.CreateSliderRow(pane.transform, "QualityRow", "Signal quality (0-1)",
                 0f, 1f, _config.SignalQuality,
                 new UnityEngine.Events.UnityAction<float>(val =>
                 {
                     _config.SignalQuality = val;
+                    _config.RadioEffect = UiPresentationPolicy.RadioEnabledForDepth(_config.DspDepth);
                     MarkDirty();
                     RefreshPresetHighlight();
                 }),
                 f => f.ToString("0.00"));
-            ConstrainWidth(pane.transform, _qualitySlider.Slider.transform.parent.gameObject, 0.65f, 44);
+            ConstrainWidth(pane.transform, _qualitySlider.Slider.transform.parent.gameObject, 0.72f, 36);
 
-            _depthSlider = UiFactory.CreateSliderRow(pane.transform, "DepthRow", "DSP depth",
+            _depthSlider = UiFactory.CreateSliderRow(pane.transform, "DepthRow", "DSP depth (0-1)",
                 0f, 1f, _config.DspDepth,
                 new UnityEngine.Events.UnityAction<float>(val =>
                 {
                     _config.DspDepth = val;
+                    _config.RadioEffect = UiPresentationPolicy.RadioEnabledForDepth(val);
                     MarkDirty();
                     RefreshPresetHighlight();
                 }),
                 f => f.ToString("0.00"));
-            ConstrainWidth(pane.transform, _depthSlider.Slider.transform.parent.gameObject, 0.65f, 44);
+            ConstrainWidth(pane.transform, _depthSlider.Slider.transform.parent.gameObject, 0.72f, 36);
 
-            var spacer = UiFactory.CreateObject("Spacer", pane.transform);
-            spacer.AddComponent<LayoutElement>().flexibleHeight = 1;
+            var pathSep = UiFactory.CreateBar(pane.transform, "PathSep", UiColors.BorderSubtle);
+            AddLayout(pathSep.gameObject, preferredHeight: 1);
 
-            var previewBtn = UiFactory.CreateButton(pane.transform, "PreviewRadio", "PREVIEW RADIO",
-                () => Preview(_config.SelectedVoice, true), fontSize: 11, bold: true,
-                bgColor: UiColors.BorderPanel, textColor: UiColors.HudGreen);
-            AddLayout(previewBtn.gameObject, preferredHeight: 28);
+            var pathCaption = UiFactory.CreateLabel(pane.transform, "PathCaption", "SIGNAL PATH",
+                9, UiColors.TextSecondary, TextAlignmentOptions.Left, FontStyles.Bold);
+            AddLayout(pathCaption.gameObject, preferredHeight: 14);
+
+            var path = UiFactory.CreateLabel(pane.transform, "Path",
+                "300 HZ HPF  >  AGC  >  SATURATION  >  3 KHZ LPF  >  CVSD",
+                8, UiColors.TextPrimary, TextAlignmentOptions.Left, FontStyles.Bold);
+            AddLayout(path.gameObject, preferredHeight: 16);
+
+            var pathHelp = UiFactory.CreateLabel(pane.transform, "PathHelp",
+                "Signal quality controls noise, flutter, dropouts, and crackle. DSP depth mixes the processed signal with the clean voice.",
+                8, UiColors.TextMuted, TextAlignmentOptions.Left);
+            pathHelp.enableWordWrapping = true;
+            AddLayout(pathHelp.gameObject, preferredHeight: 30);
 
             RefreshPresetHighlight();
         }
 
-        private void AddPresetCard(Transform parent, string label, string desc, float quality, float depth)
+        private void AddPresetCard(Transform parent, string label, string desc, RadioPreset preset)
         {
             var go = UiFactory.CreateObject("Preset_" + label, parent, typeof(Image), typeof(Button));
             var le = go.AddComponent<LayoutElement>();
@@ -892,7 +981,7 @@ namespace Sitrep.Ui
             cb.pressedColor = new Color(0.6f, 0.9f, 0.75f);
             cb.fadeDuration = 0.08f;
             btn.colors = cb;
-            btn.onClick.AddListener(new UnityEngine.Events.UnityAction(() => ApplyRadioPreset(quality, depth)));
+            btn.onClick.AddListener(new UnityEngine.Events.UnityAction(() => ApplyRadioPreset(preset)));
 
             var nameTmp = UiFactory.CreateLabel(go.transform, "Name", label, 9,
                 UiColors.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
@@ -914,32 +1003,57 @@ namespace Sitrep.Ui
             descTmp.enableWordWrapping = false;
             descTmp.overflowMode = TextOverflowModes.Ellipsis;
 
-            _presets.Add(new PresetRefs { Quality = quality, Depth = depth, Background = img, Label = nameTmp });
+            _presets.Add(new PresetRefs { Preset = preset, Background = img, Label = nameTmp });
         }
 
-        private void ApplyRadioPreset(float quality, float depth)
+        private void ApplyRadioPreset(RadioPreset preset)
         {
-            _config.SignalQuality = quality;
-            _config.DspDepth = depth;
-            _qualitySlider?.SetValue(quality, false);
-            _depthSlider?.SetValue(depth, false);
+            switch (preset)
+            {
+                case RadioPreset.Clean:
+                    _config.RadioEffect = false;
+                    _config.SignalQuality = 1.00f;
+                    _config.DspDepth = 0.00f;
+                    break;
+                case RadioPreset.FieldRadio:
+                    SetRadioValues(0.70f, 1.00f);
+                    break;
+                case RadioPreset.Damaged:
+                    SetRadioValues(0.35f, 1.00f);
+                    break;
+                case RadioPreset.DeepStatic:
+                    SetRadioValues(0.15f, 1.00f);
+                    break;
+            }
+            _qualitySlider?.SetValue(_config.SignalQuality, false);
+            _depthSlider?.SetValue(_config.DspDepth, false);
             MarkDirty();
             RefreshPresetHighlight();
+        }
+
+        private void SetRadioValues(float quality, float depth)
+        {
+            _config.RadioEffect = true;
+            _config.SignalQuality = quality;
+            _config.DspDepth = depth;
         }
 
         /// <summary>Highlights the preset card matching the current slider values;
         /// manual slider edits leave all cards unhighlighted (a "custom" state).</summary>
         private void RefreshPresetHighlight()
         {
+            RadioPreset selected = UiPresentationPolicy.GetRadioPreset(
+                _config.RadioEffect, _config.SignalQuality, _config.DspDepth);
             foreach (var p in _presets)
             {
-                bool active = Mathf.Abs(_config.SignalQuality - p.Quality) < 0.005f &&
-                              Mathf.Abs(_config.DspDepth - p.Depth) < 0.005f;
+                bool active = selected == p.Preset;
                 p.Background.sprite = TextureFactory.CreateFramedSprite(
                     active ? UiColors.SelectionBg : UiColors.BgInset,
                     active ? UiColors.HudGreenDim : UiColors.BorderSubtle, 1);
                 p.Label.color = active ? UiColors.HudGreen : UiColors.TextPrimary;
             }
+            if (_customPresetLabel != null)
+                _customPresetLabel.gameObject.SetActive(selected == RadioPreset.Custom);
         }
 
         // ---------------------------------------------------------------- players tab
@@ -1213,13 +1327,12 @@ namespace Sitrep.Ui
                 if (_tabUnderlines[i] != null)
                     _tabUnderlines[i].SetActive(active);
             }
-            if (_testLabel != null)
-                _testLabel.text = tab == Tab.Radio ? "TEST RADIO" : "TEST VOICE";
         }
 
-        private void Preview(string voiceId, bool? radioOverride)
+        private void Preview(string voiceId)
         {
-            _previewCallback?.Invoke(voiceId, radioOverride);
+            _previewCallback?.Invoke(voiceId,
+                UiPresentationPolicy.RadioOverride(_previewMode));
         }
 
         private void SaveConfig()
@@ -1245,8 +1358,8 @@ namespace Sitrep.Ui
             }
             else
             {
-                _footerStatus.text = "NO UNSAVED CHANGES";
-                _footerStatus.color = UiColors.HudGreen;
+                _footerStatus.text = "";
+                _footerStatus.color = UiColors.TextMuted;
             }
 
             // SAVE is only meaningful when there is something to save

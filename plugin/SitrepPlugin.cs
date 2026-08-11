@@ -38,6 +38,7 @@ namespace Sitrep
         private bool _isDownloading;
         private string _downloadStatus;
         private float _downloadProgress;
+        private string _ttsError;
 
         private void Awake()
         {
@@ -81,7 +82,8 @@ namespace Sitrep
             _chat.Create();
             if (!_config.ChatOverlayEnabled)
                 _chat.SetVisible(false);
-            _settings = new SettingsPanel(_config, TestVoice, visible => _chat?.SetVisible(visible));
+            _settings = new SettingsPanel(_config, TestVoice,
+                visible => _chat?.SetVisible(visible), GetTtsStatus);
             _settings.Create();
 
             ModBarBridge.Register("no.sitrep", "SIT", "SITREP Comms Console",
@@ -101,16 +103,36 @@ namespace Sitrep
 
         private void LoadTts()
         {
+            _ttsError = null;
             try
             {
                 _tts = new TtsEngine(_config.ModelPath, _config.VoicesPath);
                 _tts.Load();
+                _queue?.SetTtsEngine(_tts);
                 Logger.LogInfo("TTS loaded");
             }
             catch (System.Exception ex)
             {
+                _tts = null;
+                _queue?.SetTtsEngine(null);
+                _ttsError = ex.Message;
                 Logger.LogError($"TTS load failed: {ex.Message}");
             }
+            _settings?.RefreshEngineStatus();
+        }
+
+        private TtsStatusSnapshot GetTtsStatus()
+        {
+            if (!string.IsNullOrEmpty(_ttsError))
+                return new TtsStatusSnapshot(TtsUiState.Error, _ttsError);
+            if (_isDownloading)
+                return new TtsStatusSnapshot(TtsUiState.Loading,
+                    _downloadStatus ?? "Downloading TTS resources.");
+            if (_tts != null && _tts.IsLoaded)
+                return new TtsStatusSnapshot(TtsUiState.Ready,
+                    "Kokoro model and voice embeddings loaded.");
+            return new TtsStatusSnapshot(TtsUiState.Loading,
+                _downloadStatus ?? "Initializing TTS engine.");
         }
 
         private System.Collections.IEnumerator DownloadAndInitTts()
@@ -119,6 +141,7 @@ namespace Sitrep
             _downloadStatus = "Downloading TTS model (310 MB)...";
             _downloadProgress = 0f;
             Logger.LogInfo(_downloadStatus);
+            _settings?.RefreshEngineStatus();
 
             long lastLog = -1;
             var modelTask = ModelDownloader.DownloadFileAsync(
@@ -144,14 +167,17 @@ namespace Sitrep
             if (modelTask.IsFaulted)
             {
                 _downloadStatus = "Model download failed!";
-                Logger.LogError($"Model download failed: {modelTask.Exception?.InnerException?.Message}");
+                _ttsError = modelTask.Exception?.InnerException?.Message ?? _downloadStatus;
+                Logger.LogError($"Model download failed: {_ttsError}");
                 _isDownloading = false;
+                _settings?.RefreshEngineStatus();
                 yield break;
             }
 
             _downloadStatus = "Downloading voice embeddings (26 MB)...";
             _downloadProgress = 0f;
             Logger.LogInfo(_downloadStatus);
+            _settings?.RefreshEngineStatus();
 
             lastLog = -1;
             var voicesTask = ModelDownloader.DownloadFileAsync(
@@ -177,8 +203,10 @@ namespace Sitrep
             if (voicesTask.IsFaulted)
             {
                 _downloadStatus = "Voices download failed!";
-                Logger.LogError($"Voices download failed: {voicesTask.Exception?.InnerException?.Message}");
+                _ttsError = voicesTask.Exception?.InnerException?.Message ?? _downloadStatus;
+                Logger.LogError($"Voices download failed: {_ttsError}");
                 _isDownloading = false;
+                _settings?.RefreshEngineStatus();
                 yield break;
             }
 

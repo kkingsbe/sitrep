@@ -4,33 +4,32 @@ namespace Sitrep.Ui
 {
     internal static class UiColors
     {
-        public static readonly Color BgCockpit = Hex(0x08080f);
-        public static readonly Color BgPanel = Hex(0x0e0e1a);
-        public static readonly Color BgPanelRaised = Hex(0x161626);
-        public static readonly Color BorderSubtle = Hex(0x1e1e3a);
-        public static readonly Color BorderPanel = Hex(0x2a2a5a);
-        public static readonly Color HudGreen = Hex(0x33ff99);
-        public static readonly Color HudGreenDim = Hex(0x1a8a55);
-        public static readonly Color HudAmber = Hex(0xffb347);
-        public static readonly Color HudRed = Hex(0xff3355);
-        public static readonly Color TextPrimary = Hex(0xccffdd);
-        public static readonly Color TextSecondary = Hex(0x92bfa0);
-        public static readonly Color TextMuted = Hex(0x527a5e);
-        public static readonly Color GlowGreen = new Color(0.2f, 1.0f, 0.37f, 0.12f);
-        public static readonly Color GlowAmber = new Color(1.0f, 0.7f, 0.28f, 0.12f);
+        public static readonly Color BgCockpit = Hex(0x050a08, 0.78f);
+        public static readonly Color BgPanel = Hex(0x07100d, 0.94f);
+        public static readonly Color BgPanelRaised = Hex(0x101c17, 0.92f);
+        public static readonly Color BorderSubtle = Hex(0x20342a, 0.92f);
+        public static readonly Color BorderPanel = Hex(0x294234, 0.96f);
+        public static readonly Color HudGreen = Hex(0x70b58b);
+        public static readonly Color HudGreenDim = Hex(0x2b8f61);
+        public static readonly Color HudAmber = Hex(0xc99b57);
+        public static readonly Color HudRed = Hex(0xc76565);
+        public static readonly Color TextPrimary = Hex(0xd6e3d8);
+        public static readonly Color TextSecondary = Hex(0x9aaa9e);
+        public static readonly Color TextMuted = Hex(0x647169);
+        public static readonly Color GlowGreen = new Color(0.44f, 0.71f, 0.55f, 0.10f);
+        public static readonly Color GlowAmber = new Color(0.79f, 0.61f, 0.34f, 0.10f);
 
-        // Comms-console redesign palette additions
-        public static readonly Color BgHeader = Hex(0x111122);
-        public static readonly Color BgInset = Hex(0x0a0a16);
-        public static readonly Color SelectionBg = Hex(0x173b2b);
-        public static readonly Color HoverBg = Hex(0x1d1d33);
+        public static readonly Color BgHeader = Hex(0x07100d, 0.96f);
+        public static readonly Color BgInset = Hex(0x0b1511, 0.90f);
+        public static readonly Color SelectionBg = Hex(0x183326, 0.94f);
+        public static readonly Color HoverBg = Hex(0x15251d, 0.92f);
 
-        private static Color Hex(int rgb)
+        private static Color Hex(int rgb, float alpha = 1f)
         {
             float r = ((rgb >> 16) & 0xFF) / 255f;
             float g = ((rgb >> 8) & 0xFF) / 255f;
             float b = (rgb & 0xFF) / 255f;
-            return new Color(r, g, b);
+            return new Color(r, g, b, alpha);
         }
     }
 
@@ -45,6 +44,8 @@ namespace Sitrep.Ui
         private static Texture2D _cachedCircle8;
         private static Texture2D _cachedCircle14;
         private static Texture2D _cachedSpeaker;
+        private static Texture2D _cachedFavoriteOutline;
+        private static Texture2D _cachedFavoriteFilled;
 
         /// <summary>
         /// Compensation for the canvas's default referencePixelsPerUnit of 100:
@@ -217,6 +218,79 @@ namespace Sitrep.Ui
             tex.Apply();
             _cachedSpeaker = tex;
             return tex;
+        }
+
+        /// <summary>Procedural favorite glyph so filled and outline states do not
+        /// depend on the active TMP font containing star characters.</summary>
+        public static Texture2D CreateFavoriteTexture(bool filled)
+        {
+            if (filled && _cachedFavoriteFilled != null) return _cachedFavoriteFilled;
+            if (!filled && _cachedFavoriteOutline != null) return _cachedFavoriteOutline;
+
+            const int size = 16;
+            var vertices = new Vector2[10];
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                float angle = -Mathf.PI * 0.5f + i * Mathf.PI / 5f;
+                float radius = i % 2 == 0 ? 7f : 3.1f;
+                vertices[i] = new Vector2(7.5f + Mathf.Cos(angle) * radius,
+                    7.5f + Mathf.Sin(angle) * radius);
+            }
+
+            var mask = new bool[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+                mask[y * size + x] = PointInPolygon(new Vector2(x + 0.5f, y + 0.5f), vertices);
+
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    bool inside = mask[y * size + x];
+                    bool edge = inside && HasOutsideNeighbor(mask, size, x, y);
+                    pixels[y * size + x] = inside && (filled || edge)
+                        ? Color.white
+                        : new Color(1f, 1f, 1f, 0f);
+                }
+            }
+
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.SetPixels(pixels);
+            tex.Apply();
+            if (filled) _cachedFavoriteFilled = tex;
+            else _cachedFavoriteOutline = tex;
+            return tex;
+        }
+
+        private static bool PointInPolygon(Vector2 point, Vector2[] vertices)
+        {
+            bool inside = false;
+            for (int i = 0, j = vertices.Length - 1; i < vertices.Length; j = i++)
+            {
+                Vector2 a = vertices[i];
+                Vector2 b = vertices[j];
+                bool crosses = (a.y > point.y) != (b.y > point.y) &&
+                    point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x;
+                if (crosses) inside = !inside;
+            }
+            return inside;
+        }
+
+        private static bool HasOutsideNeighbor(bool[] mask, int size, int x, int y)
+        {
+            for (int oy = -1; oy <= 1; oy++)
+            for (int ox = -1; ox <= 1; ox++)
+            {
+                if (ox == 0 && oy == 0) continue;
+                int nx = x + ox;
+                int ny = y + oy;
+                if (nx < 0 || nx >= size || ny < 0 || ny >= size || !mask[ny * size + nx])
+                    return true;
+            }
+            return false;
         }
     }
 
