@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Threading;
 using Sitrep.Audio;
 using Sitrep.Config;
-using Sitrep.Tts;
 
 namespace Sitrep.Core
 {
@@ -25,9 +24,9 @@ namespace Sitrep.Core
 
     public class MessageQueue : IDisposable
     {
-        private readonly ConcurrentQueue<ChatMessage> _queue = new();
-        private TtsEngine _tts;
-        private readonly AudioPlayer _audio;
+        private readonly ConcurrentQueue<SpeechJob> _queue = new();
+        private ITtsEngine _tts;
+        private readonly IAudioPlayer _audio;
         private readonly AppConfig _config;
         private readonly AutoResetEvent _signal = new(false);
         private readonly CancellationTokenSource _cts = new();
@@ -40,7 +39,7 @@ namespace Sitrep.Core
 
         public int Depth => _queue.Count;
 
-        public MessageQueue(TtsEngine tts, AudioPlayer audio, AppConfig config)
+        public MessageQueue(ITtsEngine tts, IAudioPlayer audio, AppConfig config)
         {
             _tts = tts;
             _audio = audio;
@@ -49,9 +48,10 @@ namespace Sitrep.Core
 
         public void Enqueue(ChatMessage msg)
         {
-            _queue.Enqueue(msg);
-            OnMessageReceived?.Invoke(msg);
-            OnQueueDepthChanged?.Invoke(_queue.Count);
+            var job = _config.CreateSpeechJob(msg);
+            _queue.Enqueue(job);
+            RaiseSafely(() => OnMessageReceived?.Invoke(msg));
+            RaiseSafely(() => OnQueueDepthChanged?.Invoke(_queue.Count));
             _signal.Set();
         }
 
@@ -61,7 +61,7 @@ namespace Sitrep.Core
             _worker.Start();
         }
 
-        public void SetTtsEngine(TtsEngine tts)
+        public void SetTtsEngine(ITtsEngine tts)
         {
             Interlocked.Exchange(ref _tts, tts);
             _signal.Set();
@@ -71,44 +71,43 @@ namespace Sitrep.Core
         {
             while (!_cts.IsCancellationRequested)
             {
-                while (_queue.TryDequeue(out var msg))
+                while (_queue.TryDequeue(out var job))
                 {
-                    OnQueueDepthChanged?.Invoke(_queue.Count);
+                    RaiseSafely(() => OnQueueDepthChanged?.Invoke(_queue.Count));
 
-                    var player = string.IsNullOrEmpty(msg.Player) ? "System" : msg.Player;
-
-                    if (_config.BlacklistedPlayers.Contains(player)) continue;
+                    if (!job.Message.RunTts || job.IsBlacklisted)
+                        continue;
 
                     var tts = _tts;
                     if (tts == null || !tts.IsLoaded) continue;
 
-                    var voice = !string.IsNullOrEmpty(msg.VoiceId)
-                        ? msg.VoiceId
-                        : VoiceResolver.Resolve(_config, player);
-                    var dsp = VoiceResolver.ResolveDsp(_config, player);
-
-                    var samples = tts.Synthesize(msg.Message, voice, _config.Speed, System.Threading.CancellationToken.None);
-
-                    if (_audio != null)
+                    try
                     {
-                        bool radio = msg.RadioEffectOverride ?? _config.RadioEffect;
-                        if (radio)
-                        {
-                            _audio.PlayWithRadio(samples, 24000, _config.Volume, 200,
-                                _config.SignalQuality, player, dsp, _config.DspDepth,
-                                System.Threading.CancellationToken.None);
-                        }
+                        var samples = tts.Synthesize(job.Message.Message, job.Voice, job.Speed, _cts.Token);
+                        if (job.RadioEffect)
+                            _audio?.PlayWithRadio(samples, 24000, job.Volume, 200, job.SignalQuality,
+                                job.Player, job.PlayerDsp, job.DspDepth, _cts.Token);
                         else
-                        {
-                            _audio.PlaySamples(samples, 24000, _config.Volume, System.Threading.CancellationToken.None);
-                        }
+                            _audio?.PlaySamples(samples, 24000, job.Volume, _cts.Token);
+                        RaiseSafely(() => OnSpeaking?.Invoke(job.Message.Message));
                     }
-
-                    OnSpeaking?.Invoke(msg.Message);
+                    catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+                    {
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        RaiseSafely(() => OnError?.Invoke($"TTS failed for {job.Player}: {ex.Message}"));
+                    }
                 }
 
                 _signal.WaitOne(200);
             }
+        }
+
+        private void RaiseSafely(Action action)
+        {
+            try { action(); } catch { }
         }
 
         public void Dispose()

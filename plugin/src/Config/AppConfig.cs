@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using Sitrep.Core;
 
 namespace Sitrep.Config
 {
@@ -39,6 +40,16 @@ namespace Sitrep.Config
             var dir = DataDir();
             ModelPath = Path.Combine(dir, "kokoro-v1.0.onnx");
             VoicesPath = Path.Combine(dir, "voices-v1.0.bin");
+        }
+
+        internal SpeechJob CreateSpeechJob(ChatMessage msg)
+        {
+            var player = string.IsNullOrEmpty(msg.Player) ? "System" : msg.Player;
+            var isBlacklisted = BlacklistedPlayers.Contains(player);
+            var voice = !string.IsNullOrEmpty(msg.VoiceId) ? msg.VoiceId : VoiceResolver.Resolve(this, player);
+            var dspCopy = VoiceResolver.ResolveDsp(this, player)?.Copy();
+            var radio = msg.RadioEffectOverride ?? RadioEffect;
+            return new SpeechJob(msg, player, voice, isBlacklisted, Speed, Volume, radio, SignalQuality, DspDepth, dspCopy);
         }
 
         public static AppConfig Load()

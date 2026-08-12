@@ -11,7 +11,12 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\src\Core\ITtsEngine.cs" Link="Core\ITtsEngine.cs" />
+    <Compile Include="..\..\src\Core\SpeechJob.cs" Link="Core\SpeechJob.cs" />
+    <Compile Include="..\..\src\Core\MessageQueue.cs" Link="Core\MessageQueue.cs" />
+    <Compile Include="..\..\src\Core\VoiceResolver.cs" Link="Core\VoiceResolver.cs" />
     <Compile Include="..\..\src\Audio\IAudioPlayer.cs" Link="Audio\IAudioPlayer.cs" />
     <Compile Include="..\..\src\Config\PlayerDspConfig.cs" Link="Config\PlayerDspConfig.cs" />
+    <Compile Include="..\..\src\Config\AppConfig.cs" Link="Config\AppConfig.cs" />
+    <Compile Include="..\..\src\Tts\VoiceMetadata.cs" Link="Tts\VoiceMetadata.cs" />
   </ItemGroup>
 </Project>
