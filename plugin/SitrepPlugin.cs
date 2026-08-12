@@ -11,7 +11,10 @@ using Sitrep.Tts;
 using Sitrep.Audio;
 using Sitrep.Integrations;
 using Sitrep.Ui;
+using System;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -25,7 +28,7 @@ namespace Sitrep
 
         private Harmony _harmony;
         private AppConfig _config;
-        private TtsEngine _tts;
+        private ITtsEngine _tts;
         private AudioPlayer _audio;
         private MessageQueue _queue;
         private ChatOverlay _chat;
@@ -77,7 +80,7 @@ namespace Sitrep
             if (!voicesValid) QuarantineInvalidAsset(_config.VoicesPath);
             if (modelValid && voicesValid)
             {
-                LoadTts();
+                StartCoroutine(LoadTtsAsync());
             }
             else
             {
@@ -108,22 +111,43 @@ namespace Sitrep
             Logger.LogInfo("SITREP initialized");
         }
 
-        private void LoadTts()
+        private static TtsLoadResult CreateAndLoadTts(string modelPath, string voicesPath, string espeakRoot, CancellationToken cancellationToken)
+            => TtsLoadCoordinator.CreateAndLoad(
+                () => new TtsEngine(modelPath, voicesPath, espeakRoot),
+                engine => ((TtsEngine)engine).Load(),
+                cancellationToken);
+
+        private System.Collections.IEnumerator LoadTtsAsync()
         {
             _ttsError = null;
-            try
+            _settings?.RefreshEngineStatus();
+
+            var task = Task.Run(() => CreateAndLoadTts(_config.ModelPath, _config.VoicesPath, ResolveEspeakRoot(), _lifetimeCts.Token));
+            while (!task.IsCompleted) yield return null;
+
+            if (task.IsFaulted)
             {
-                _tts = new TtsEngine(_config.ModelPath, _config.VoicesPath, ResolveEspeakRoot());
-                _tts.Load();
-                _queue?.SetTtsEngine(_tts);
+                var ex = task.Exception?.GetBaseException();
+                if (!(ex is OperationCanceledException))
+                {
+                    _ttsError = ex?.Message ?? "TTS load failed";
+                    Logger.LogError($"TTS load failed: {_ttsError}");
+                }
+                _settings?.RefreshEngineStatus();
+                yield break;
+            }
+
+            var result = task.Result;
+            if (result.IsReady)
+            {
+                _tts = result.Engine;
+                _queue?.SetTtsEngine(result.Engine);
                 Logger.LogInfo("TTS loaded");
             }
-            catch (System.Exception ex)
+            else if (!result.IsCancelled)
             {
-                _tts = null;
-                _queue?.SetTtsEngine(null);
-                _ttsError = ex.Message;
-                Logger.LogError($"TTS load failed: {ex.Message}");
+                _ttsError = result.Error;
+                Logger.LogError($"TTS load failed: {_ttsError}");
             }
             _settings?.RefreshEngineStatus();
         }
@@ -285,7 +309,7 @@ namespace Sitrep
             _downloadStatus = "Model files downloaded. Loading TTS...";
             Logger.LogInfo(_downloadStatus);
             _isDownloading = false;
-            LoadTts();
+            StartCoroutine(LoadTtsAsync());
         }
 
         private void Update()

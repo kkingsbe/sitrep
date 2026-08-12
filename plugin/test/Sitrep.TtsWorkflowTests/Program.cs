@@ -193,7 +193,46 @@ finally
     try { Directory.Delete(resourceTemp, true); } catch { }
 }
 
+var loadErrors = new List<string>();
+var readyEngine = new TrackingTts();
+using (var readyQueue = new MessageQueue(null, new FakeAudio(), new AppConfig()))
+{
+    readyQueue.Start();
+    TtsLoadCoordinator.ApplyToQueue(readyQueue, TtsLoadResult.Ready(readyEngine), e => loadErrors.Add(e));
+    Equal(readyEngine, readyQueue.Engine, "Ready replaces queue engine");
+}
+
+using (var cancelQueue = new MessageQueue(readyEngine, new FakeAudio(), new AppConfig()))
+{
+    cancelQueue.Start();
+    TtsLoadCoordinator.ApplyToQueue(cancelQueue, TtsLoadResult.Cancelled(), e => loadErrors.Add(e));
+    Equal(readyEngine, cancelQueue.Engine, "Cancelled leaves queue engine unchanged");
+}
+Equal(0, loadErrors.Count, "cancellation produces no UI error");
+
+var okEngine = new TrackingTts();
+var okResult = TtsLoadCoordinator.CreateAndLoad(() => okEngine, _ => { }, CancellationToken.None);
+True(okResult.IsReady, "successful load returns Ready");
+True(!okEngine.Disposed, "ready engine not disposed");
+
+var failEngine = new TrackingTts();
+var failResult = TtsLoadCoordinator.CreateAndLoad(
+    () => failEngine,
+    _ => throw new InvalidOperationException("synthetic load failure"),
+    CancellationToken.None);
+True(!failResult.IsReady && !failResult.IsCancelled && !string.IsNullOrEmpty(failResult.Error), "failed load returns Error");
+True(failEngine.Disposed, "failed partially constructed engine is disposed");
+
 Console.WriteLine("All SITREP TTS workflow contracts passed.");
+
+sealed class TrackingTts : ITtsEngine
+{
+    public bool Disposed;
+    public bool IsLoaded => true;
+    public float[] Synthesize(string text, string voice, float speed, CancellationToken cancellationToken) => Array.Empty<float>();
+    public void CancelActiveRun() { }
+    public void Dispose() { Disposed = true; }
+}
 
 sealed class BlockingTts : ITtsEngine
 {

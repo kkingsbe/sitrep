@@ -13,6 +13,7 @@
     <Compile Include="..\..\src\Core\ITtsEngine.cs" Link="Core\ITtsEngine.cs" />
     <Compile Include="..\..\src\Core\SpeechJob.cs" Link="Core\SpeechJob.cs" />
     <Compile Include="..\..\src\Core\MessageQueue.cs" Link="Core\MessageQueue.cs" />
+    <Compile Include="..\..\src\Core\TtsLoadCoordinator.cs" Link="Core\TtsLoadCoordinator.cs" />
     <Compile Include="..\..\src\Core\VoiceResolver.cs" Link="Core\VoiceResolver.cs" />
     <Compile Include="..\..\src\Audio\IAudioPlayer.cs" Link="Audio\IAudioPlayer.cs" />
     <Compile Include="..\..\src\Audio\BufferedAudioWriter.cs" Link="Audio\BufferedAudioWriter.cs" />

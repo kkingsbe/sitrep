@@ -36,6 +36,8 @@ namespace Sitrep.Core
 
         internal bool WorkerStopped => _workerStopped;
 
+        internal ITtsEngine Engine => _tts;
+
         public event System.Action<ChatMessage> OnMessageReceived;
         public event System.Action<int> OnQueueDepthChanged;
         public event System.Action<string> OnSpeaking;
