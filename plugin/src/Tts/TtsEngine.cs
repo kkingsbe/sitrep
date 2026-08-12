@@ -20,9 +20,10 @@ namespace Sitrep.Tts
         private readonly string _voicesPath;
         private readonly string _espeakDir;
         private InferenceSession _session;
-        private Dictionary<string, float[]> _voiceEmbeddings;
+        private Dictionary<string, VoiceEmbedding> _voiceEmbeddings;
         private bool _loaded;
         private readonly object _lock = new();
+        private RunOptions _activeRunOptions;
         private static readonly int EmbeddingDim = 256;
         private static bool _espeakWarningLogged;
 
@@ -64,15 +65,32 @@ namespace Sitrep.Tts
                 DebugLog($"Synthesize text=\"{text}\" voice={voice} tokens={tokens.Length} embCount={_voiceEmbeddings.Count} hasVoice={_voiceEmbeddings.ContainsKey(voice)}");
                 if (tokens.Length == 0) return Array.Empty<float>();
 
-                if (!_voiceEmbeddings.TryGetValue(voice, out var style))
+                if (!_voiceEmbeddings.TryGetValue(voice, out var embedding))
                 {
                     if (_voiceEmbeddings.Count > 0)
-                        style = _voiceEmbeddings.First().Value;
+                        embedding = _voiceEmbeddings.First().Value;
                     else
                         return Array.Empty<float>();
                 }
 
-                var samples = Infer(tokens, style, speed);
+                var batches = TokenBatcher.Split(tokens, 510);
+                var chunks = new List<float[]>(batches.Count);
+                foreach (var batch in batches)
+                {
+                    var style = embedding.GetStyle(batch.Length);
+                    var chunk = Infer(batch, style, speed, cancellationToken);
+                    chunks.Add(chunk);
+                }
+
+                if (chunks.Count == 0) return Array.Empty<float>();
+                var total = chunks.Sum(c => c.Length);
+                var samples = new float[total];
+                var offset = 0;
+                foreach (var chunk in chunks)
+                {
+                    Array.Copy(chunk, 0, samples, offset, chunk.Length);
+                    offset += chunk.Length;
+                }
                 DebugLog($"Synthesize -> samples={samples.Length}");
                 return samples;
             }
@@ -80,19 +98,18 @@ namespace Sitrep.Tts
 
         public void CancelActiveRun()
         {
+            lock (_lock)
+            {
+                if (_activeRunOptions != null)
+                    _activeRunOptions.Terminate = true;
+            }
         }
 
-        private float[] Infer(int[] tokens, float[] style, float speed)
+        private float[] Infer(int[] tokens, float[] style, float speed, CancellationToken cancellationToken)
         {
             var B = 1;
             var T = tokens.Length;
             var C = EmbeddingDim;
-
-            if (T > 510)
-            {
-                Array.Resize(ref tokens, 510);
-                T = 510;
-            }
 
             var tokenTensor = new DenseTensor<long>(new[] { B, T + 2 });
             var styleTensor = new DenseTensor<float>(new[] { B, C });
@@ -111,12 +128,26 @@ namespace Sitrep.Tts
                 NamedOnnxValue.CreateFromTensor("speed", speedTensor),
             };
 
-            using var results = _session.Run(inputs);
-            var output = results[0].AsTensor<float>();
-            var samples = new float[output.Length];
-            for (int i = 0; i < output.Length; i++)
-                samples[i] = output[i];
-            return samples;
+            using var runOptions = new RunOptions();
+            using var registration = cancellationToken.Register(() => runOptions.Terminate = true);
+            lock (_lock) { _activeRunOptions = runOptions; }
+            try
+            {
+                using var results = _session.Run(inputs, _session.OutputMetadata.Keys.ToArray(), runOptions);
+                var output = results[0].AsTensor<float>();
+                var samples = new float[output.Length];
+                for (int i = 0; i < output.Length; i++)
+                    samples[i] = output[i];
+                return samples;
+            }
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
+            finally
+            {
+                lock (_lock) { _activeRunOptions = null; }
+            }
         }
 
         private int[] Tokenize(string text)
@@ -279,9 +310,9 @@ namespace Sitrep.Tts
             return text;
         }
 
-        private static Dictionary<string, float[]> LoadVoices(string voicesPath)
+        private static Dictionary<string, VoiceEmbedding> LoadVoices(string voicesPath)
         {
-            var result = new Dictionary<string, float[]>();
+            var result = new Dictionary<string, VoiceEmbedding>();
 
             using var archive = ZipFile.OpenRead(voicesPath);
             foreach (var entry in archive.Entries)
@@ -290,14 +321,14 @@ namespace Sitrep.Tts
 
                 var voiceName = Path.GetFileNameWithoutExtension(entry.Name);
                 using var stream = entry.Open();
-                var features = ReadNpyFloatArray(stream);
-                result[voiceName] = features;
+                var embedding = ReadNpyVoiceEmbedding(stream);
+                result[voiceName] = embedding;
             }
 
             return result;
         }
 
-        private static float[] ReadNpyFloatArray(Stream stream)
+        private static VoiceEmbedding ReadNpyVoiceEmbedding(Stream stream)
         {
             using var reader = new BinaryReader(stream);
             var magic = reader.ReadBytes(6);
@@ -312,22 +343,40 @@ namespace Sitrep.Tts
                 : reader.ReadUInt32();
 
             var headerBytes = reader.ReadBytes((int)headerLen);
-            var header = Encoding.ASCII.GetString(headerBytes);
+            if (headerBytes.Length != (int)headerLen)
+                throw new InvalidDataException("Truncated .npy header");
 
-            var shapeMatch = Regex.Match(header, @"'shape':\s*\((\d+)(?:,\s*(\d+))?(?:,\s*(\d+))?");
+            var header = Encoding.ASCII.GetString(headerBytes);
+            if (!Regex.IsMatch(header, @"'descr':\s*'<f4'"))
+                throw new InvalidDataException("Voice embedding must be little-endian float32 (<f4)");
+
+            var shapeMatch = Regex.Match(header, @"'shape':\s*\(([^)]*)\)");
+            if (!shapeMatch.Success)
+                throw new InvalidDataException("Voice embedding header missing shape");
+
+            var dims = shapeMatch.Groups[1].Value.Split(',')
+                .Select(s => s.Trim())
+                .Where(s => s.Length > 0)
+                .Select(int.Parse)
+                .ToArray();
+
             int totalElements = 1;
-            for (int i = 1; i <= 3; i++)
-            {
-                if (shapeMatch.Groups[i].Success)
-                    totalElements *= int.Parse(shapeMatch.Groups[i].Value);
-            }
+            foreach (var dim in dims)
+                totalElements *= dim;
 
             var floatBytes = new byte[totalElements * 4];
-            reader.Read(floatBytes, 0, floatBytes.Length);
+            var read = 0;
+            while (read < floatBytes.Length)
+            {
+                var n = reader.Read(floatBytes, read, floatBytes.Length - read);
+                if (n <= 0)
+                    throw new InvalidDataException("Truncated .npy float payload");
+                read += n;
+            }
 
-            var result = new float[totalElements];
-            Buffer.BlockCopy(floatBytes, 0, result, 0, floatBytes.Length);
-            return result;
+            var values = new float[totalElements];
+            Buffer.BlockCopy(floatBytes, 0, values, 0, floatBytes.Length);
+            return new VoiceEmbedding(values, dims);
         }
 
         private static readonly Dictionary<char, int> Vocab = new()

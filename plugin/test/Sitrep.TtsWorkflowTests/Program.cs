@@ -4,6 +4,7 @@ using System.Threading;
 using Sitrep.Audio;
 using Sitrep.Config;
 using Sitrep.Core;
+using Sitrep.Tts;
 
 static void Equal<T>(T expected, T actual, string name)
 {
@@ -45,6 +46,17 @@ queue.Enqueue(new ChatMessage { Message = "fails", RunTts = true });
 queue.Enqueue(new ChatMessage { Message = "continues", RunTts = true });
 WaitUntil(() => tts.SuccessfulTexts.Contains("continues"), "worker survives one failed job");
 Equal(1, errors.Count, "failed job reports one error");
+
+var values = Enumerable.Range(0, 4 * 256).Select(i => (float)i).ToArray();
+var embedding = new VoiceEmbedding(values, new[] { 4, 1, 256 });
+Equal(0f, embedding.GetStyle(0)[0], "row zero");
+Equal(256f, embedding.GetStyle(1)[0], "row follows token count");
+Equal(768f, embedding.GetStyle(99)[0], "row clamps to final embedding");
+
+var batches = TokenBatcher.Split(Enumerable.Range(0, 700).ToArray(), 510);
+Equal(2, batches.Count, "long input is batched");
+Equal(510, batches[0].Length, "first batch model limit");
+Equal(190, batches[1].Length, "remaining tokens preserved");
 
 Console.WriteLine("All SITREP TTS workflow contracts passed.");
 

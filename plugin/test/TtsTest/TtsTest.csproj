@@ -15,6 +15,8 @@
     <Compile Include="..\..\src\Core\ITtsEngine.cs" Link="ITtsEngine.cs" />
     <Compile Include="..\..\src\Tts\TtsEngine.cs" Link="TtsEngine.cs" />
     <Compile Include="..\..\src\Tts\VoiceMetadata.cs" Link="VoiceMetadata.cs" />
+    <Compile Include="..\..\src\Tts\VoiceEmbedding.cs" Link="VoiceEmbedding.cs" />
+    <Compile Include="..\..\src\Tts\TokenBatcher.cs" Link="TokenBatcher.cs" />
     <Compile Include="..\..\src\Audio\RadioChannel.cs" Link="RadioChannel.cs" />
     <Compile Include="..\..\src\Audio\BiquadFilter.cs" Link="BiquadFilter.cs" />
     <Compile Include="..\..\src\Audio\CvsdCodec.cs" Link="CvsdCodec.cs" />

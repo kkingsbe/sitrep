@@ -18,5 +18,7 @@
     <Compile Include="..\..\src\Config\PlayerDspConfig.cs" Link="Config\PlayerDspConfig.cs" />
     <Compile Include="..\..\src\Config\AppConfig.cs" Link="Config\AppConfig.cs" />
     <Compile Include="..\..\src\Tts\VoiceMetadata.cs" Link="Tts\VoiceMetadata.cs" />
+    <Compile Include="..\..\src\Tts\VoiceEmbedding.cs" Link="Tts\VoiceEmbedding.cs" />
+    <Compile Include="..\..\src\Tts\TokenBatcher.cs" Link="Tts\TokenBatcher.cs" />
   </ItemGroup>
 </Project>
