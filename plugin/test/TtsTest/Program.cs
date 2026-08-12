@@ -49,7 +49,7 @@ if (!File.Exists(modelPath) || !File.Exists(voicesPath))
 }
 
 Console.Write("Loading TTS engine... ");
-var tts = new TtsEngine(modelPath, voicesPath);
+var tts = new TtsEngine(modelPath, voicesPath, Path.Combine(dataDir, "espeak"));
 try { tts.Load(); Console.WriteLine("OK"); }
 catch (Exception ex) { Console.Error.WriteLine($"FAILED: {ex.Message}"); return 1; }
 

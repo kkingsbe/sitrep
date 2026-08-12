@@ -101,6 +101,42 @@ True(writerError is OperationCanceledException, "cancel unblocks full-buffer wri
 True(cancelSw.ElapsedMilliseconds < 250, "cancellation is prompt");
 cancelThread.Join(2000);
 
+var espeakTemp = Path.Combine(Path.GetTempPath(), "sitrep-espeak-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(Path.Combine(espeakTemp, "release", "espeak"));
+var releaseEspeak = Path.Combine(espeakTemp, "release", "espeak");
+File.WriteAllBytes(Path.Combine(releaseEspeak, "espeak-ng.exe"), Array.Empty<byte>());
+Equal(Path.Combine(releaseEspeak, "espeak-ng.exe"), EspeakPhonemizer.FindEspeakBinary(releaseEspeak), "release layout root wins");
+
+var appDataEspeak = Path.Combine(espeakTemp, "appdata", "sitrep", "espeak");
+Directory.CreateDirectory(appDataEspeak);
+File.WriteAllBytes(Path.Combine(appDataEspeak, "espeak-ng.exe"), Array.Empty<byte>());
+var savedAppData = Environment.GetEnvironmentVariable("APPDATA");
+Environment.SetEnvironmentVariable("APPDATA", Path.Combine(espeakTemp, "appdata"));
+try
+{
+    Equal(Path.Combine(releaseEspeak, "espeak-ng.exe"), EspeakPhonemizer.FindEspeakBinary(releaseEspeak), "explicit root precedes appdata fallback");
+    Equal(Path.Combine(appDataEspeak, "espeak-ng.exe"), EspeakPhonemizer.FindEspeakBinary(Path.Combine(espeakTemp, "missing", "espeak")), "appdata fallback when root missing");
+
+    var emptyAppData = Path.Combine(espeakTemp, "emptyappdata");
+    Directory.CreateDirectory(Path.Combine(emptyAppData, "sitrep", "espeak"));
+    Environment.SetEnvironmentVariable("APPDATA", emptyAppData);
+    var pathDir = Path.Combine(espeakTemp, "pathbin");
+    Directory.CreateDirectory(pathDir);
+    File.WriteAllBytes(Path.Combine(pathDir, "espeak-ng.exe"), Array.Empty<byte>());
+    var savedPath = Environment.GetEnvironmentVariable("PATH");
+    Environment.SetEnvironmentVariable("PATH", pathDir + Path.PathSeparator + savedPath);
+    try
+    {
+        Equal(Path.Combine(pathDir, "espeak-ng.exe"), EspeakPhonemizer.FindEspeakBinary(Path.Combine(espeakTemp, "missing2", "espeak")), "PATH fallback last");
+    }
+    finally { Environment.SetEnvironmentVariable("PATH", savedPath); }
+}
+finally
+{
+    Environment.SetEnvironmentVariable("APPDATA", savedAppData);
+    try { Directory.Delete(espeakTemp, true); } catch { }
+}
+
 Console.WriteLine("All SITREP TTS workflow contracts passed.");
 
 sealed class FakeTts : ITtsEngine

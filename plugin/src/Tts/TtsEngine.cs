@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -18,7 +16,7 @@ namespace Sitrep.Tts
     {
         private readonly string _modelPath;
         private readonly string _voicesPath;
-        private readonly string _espeakDir;
+        private readonly EspeakPhonemizer _espeak;
         private InferenceSession _session;
         private Dictionary<string, VoiceEmbedding> _voiceEmbeddings;
         private bool _loaded;
@@ -27,11 +25,11 @@ namespace Sitrep.Tts
         private static readonly int EmbeddingDim = 256;
         private static bool _espeakWarningLogged;
 
-        public TtsEngine(string modelPath, string voicesPath)
+        public TtsEngine(string modelPath, string voicesPath, string espeakRoot)
         {
             _modelPath = modelPath;
             _voicesPath = voicesPath;
-            _espeakDir = Path.Combine(Path.GetDirectoryName(voicesPath) ?? ".", "espeak");
+            _espeak = new EspeakPhonemizer(espeakRoot);
         }
 
         public bool IsLoaded => _loaded;
@@ -61,7 +59,7 @@ namespace Sitrep.Tts
 
             lock (_lock)
             {
-                var tokens = Tokenize(text);
+                var tokens = Tokenize(text, cancellationToken);
                 DebugLog($"Synthesize text=\"{text}\" voice={voice} tokens={tokens.Length} embCount={_voiceEmbeddings.Count} hasVoice={_voiceEmbeddings.ContainsKey(voice)}");
                 if (tokens.Length == 0) return Array.Empty<float>();
 
@@ -150,9 +148,9 @@ namespace Sitrep.Tts
             }
         }
 
-        private int[] Tokenize(string text)
+        private int[] Tokenize(string text, CancellationToken cancellationToken)
         {
-            var phonemes = Phonemize(text);
+            var phonemes = Phonemize(text, cancellationToken);
             var tokens = new List<int>();
             foreach (char c in phonemes)
             {
@@ -162,14 +160,14 @@ namespace Sitrep.Tts
             return tokens.ToArray();
         }
 
-        private string Phonemize(string text)
+        private string Phonemize(string text, CancellationToken cancellationToken)
         {
             text = PreprocessText(text);
             if (string.IsNullOrWhiteSpace(text)) return "";
 
             try
             {
-                return PhonemizeWithEspeak(text);
+                return _espeak.Phonemize(text, cancellationToken);
             }
             catch (Exception ex)
             {
@@ -180,61 +178,8 @@ namespace Sitrep.Tts
                     Console.Error.WriteLine($"[SITREP] espeak-ng phonemization failed: {ex.Message}. " +
                         "TTS synthesis disabled until espeak-ng is installed at %APPDATA%/sitrep/espeak/.");
                 }
-                return "";
+                throw;
             }
-        }
-
-        private string PhonemizeWithEspeak(string text)
-        {
-            var espeakPath = FindEspeakBinary();
-            if (espeakPath == null)
-                throw new FileNotFoundException("espeak-ng not found");
-
-            var espeakDir = Path.GetDirectoryName(espeakPath);
-            var dataPath = Path.Combine(espeakDir, "espeak-ng-data");
-            if (!Directory.Exists(dataPath))
-                dataPath = _espeakDir;
-
-            // espeak-ng locates its data via ESPEAK_DATA_PATH or --path. The env var
-            // is not reliably propagated to child processes under Unity Mono (the game
-            // runtime), which makes espeak-ng.exe crash with an access violation on
-            // startup. --path is passed as a command-line argument instead, so it works
-            // regardless of how the runtime handles the child environment. --path points
-            // at the directory that contains espeak-ng-data.
-            string dataRoot = null;
-            if (Directory.Exists(Path.Combine(espeakDir, "espeak-ng-data")))
-                dataRoot = espeakDir;
-            else if (Directory.Exists(_espeakDir))
-                dataRoot = _espeakDir;
-
-            var pathArg = "";
-            if (dataRoot != null)
-                pathArg = " --path=\"" + dataRoot + "\"";
-
-            var psi = new ProcessStartInfo
-            {
-                FileName = espeakPath,
-                Arguments = "--ipa=3 -b 1 -q -v en-us --stdin" + pathArg,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                StandardOutputEncoding = Encoding.UTF8
-            };
-
-            if (Directory.Exists(dataPath))
-                psi.EnvironmentVariables["ESPEAK_DATA_PATH"] = dataPath;
-
-            using var process = new Process { StartInfo = psi };
-            process.Start();
-            var inputBytes = Encoding.UTF8.GetBytes(text);
-            process.StandardInput.BaseStream.Write(inputBytes, 0, inputBytes.Length);
-            process.StandardInput.Close();
-            var output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit(5000);
-            DebugLog($"espeak path={espeakPath} dataRoot={dataRoot} exit={process.ExitCode} outLen={output.Length}");
-
-            return output.Replace("\r\n", "\n").Trim();
         }
 
         private static void DebugLog(string msg)
@@ -248,56 +193,6 @@ namespace Sitrep.Tts
                     $"[{DateTime.Now:HH:mm:ss}] {msg}{Environment.NewLine}");
             }
             catch { }
-        }
-
-        private string FindEspeakBinary()
-        {
-            // Under BepInEx ScriptEngine hot-reload, the assembly is loaded from bytes
-            // and Location is empty, which makes Path.GetDirectoryName throw. Guard it.
-            string assemblyDir = null;
-            try
-            {
-                var loc = Assembly.GetExecutingAssembly().Location;
-                if (!string.IsNullOrEmpty(loc))
-                    assemblyDir = Path.GetDirectoryName(loc);
-            }
-            catch { }
-
-            DebugLog($"FindEspeakBinary: espeakDir={_espeakDir} assemblyDir={assemblyDir}");
-            var candidates = new[]
-            {
-                Path.Combine(_espeakDir, "espeak-ng.exe"),
-                Path.Combine(_espeakDir, "espeak-ng"),
-                assemblyDir != null ? Path.Combine(assemblyDir, "espeak", "espeak-ng.exe") : null,
-                "espeak-ng.exe",
-                "espeak-ng",
-            };
-
-            foreach (var candidate in candidates)
-            {
-                try
-                {
-                    if (candidate == null) continue;
-                    if (Path.IsPathRooted(candidate))
-                    {
-                        if (File.Exists(candidate)) return candidate;
-                    }
-                    else
-                    {
-                        var found = (new[] { ".exe", "" })
-                            .Select(ext => Path.Combine(Environment.CurrentDirectory, candidate + ext))
-                            .Concat((Environment.GetEnvironmentVariable("PATH") ?? "")
-                                .Split(Path.PathSeparator)
-                                .SelectMany(dir => new[] { ".exe", "" }
-                                    .Select(ext => Path.Combine(dir.Trim(), candidate + ext))))
-                            .FirstOrDefault(File.Exists);
-                        if (found != null) return found;
-                    }
-                }
-                catch { }
-            }
-
-            return null;
         }
 
         private static string PreprocessText(string text)

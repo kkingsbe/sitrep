@@ -107,7 +107,7 @@ namespace Sitrep
             _ttsError = null;
             try
             {
-                _tts = new TtsEngine(_config.ModelPath, _config.VoicesPath);
+                _tts = new TtsEngine(_config.ModelPath, _config.VoicesPath, ResolveEspeakRoot());
                 _tts.Load();
                 _queue?.SetTtsEngine(_tts);
                 Logger.LogInfo("TTS loaded");
@@ -120,6 +120,17 @@ namespace Sitrep
                 Logger.LogError($"TTS load failed: {ex.Message}");
             }
             _settings?.RefreshEngineStatus();
+        }
+
+        private static string ResolveEspeakRoot()
+        {
+            var assemblyLocation = typeof(SitrepPlugin).Assembly.Location;
+            var assemblyDirectory = string.IsNullOrEmpty(assemblyLocation)
+                ? null
+                : Path.GetDirectoryName(assemblyLocation);
+            return assemblyDirectory != null
+                ? Path.Combine(assemblyDirectory, "espeak")
+                : Path.Combine(Paths.PluginPath, "espeak");
         }
 
         private static void EnsureOnnxRuntimeNative()
