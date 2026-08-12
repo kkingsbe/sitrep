@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Collections.Generic;
 using System.Threading;
+using NAudio.Wave;
 using Sitrep.Audio;
 using Sitrep.Config;
 using Sitrep.Core;
@@ -57,6 +58,48 @@ var batches = TokenBatcher.Split(Enumerable.Range(0, 700).ToArray(), 510);
 Equal(2, batches.Count, "long input is batched");
 Equal(510, batches[0].Length, "first batch model limit");
 Equal(190, batches[1].Length, "remaining tokens preserved");
+
+var fmt = new WaveFormat(24000, 16, 1);
+var provider = new BufferedWaveProvider(fmt) { BufferLength = 8 };
+var input = Enumerable.Range(0, 20).Select(i => (byte)i).ToArray();
+var output = new byte[20];
+var produced = 0;
+var writerDone = false;
+var writerThread = new Thread(() =>
+{
+    try { BufferedAudioWriter.WriteAll(provider, input, CancellationToken.None, () => false); writerDone = true; }
+    catch { }
+});
+writerThread.Start();
+var drainSw = Stopwatch.StartNew();
+while (produced < input.Length && drainSw.ElapsedMilliseconds < 2000)
+{
+    if (provider.BufferedBytes > 0)
+        produced += provider.Read(output, produced, Math.Min(2, input.Length - produced));
+    else
+        Thread.Sleep(1);
+}
+True(writerThread.Join(2000), "writer thread finished");
+True(writerDone, "writer completed without exception");
+Equal(input.Length, produced, "all bytes drained");
+Equal(true, input.SequenceEqual(output), "lossless byte order");
+
+var provider2 = new BufferedWaveProvider(new WaveFormat(24000, 16, 1)) { BufferLength = 8 };
+var cts = new CancellationTokenSource();
+Exception writerError = null;
+var cancelThread = new Thread(() =>
+{
+    try { BufferedAudioWriter.WriteAll(provider2, new byte[64], cts.Token, () => false); }
+    catch (Exception ex) { writerError = ex; }
+});
+cancelThread.Start();
+Thread.Sleep(100);
+var cancelSw = Stopwatch.StartNew();
+cts.Cancel();
+while (writerError == null && cancelSw.ElapsedMilliseconds < 250) Thread.Sleep(1);
+True(writerError is OperationCanceledException, "cancel unblocks full-buffer writer");
+True(cancelSw.ElapsedMilliseconds < 250, "cancellation is prompt");
+cancelThread.Join(2000);
 
 Console.WriteLine("All SITREP TTS workflow contracts passed.");
 

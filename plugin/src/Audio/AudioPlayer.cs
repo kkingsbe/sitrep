@@ -10,13 +10,14 @@ namespace Sitrep.Audio
         private IWavePlayer _output;
         private BufferedWaveProvider _bufferedProvider;
         private WaveFormat _waveFormat;
+        private int _disposed;
 
         public AudioPlayer()
         {
             _waveFormat = new WaveFormat(24000, 16, 1);
             _bufferedProvider = new BufferedWaveProvider(_waveFormat);
             _bufferedProvider.BufferDuration = TimeSpan.FromSeconds(10);
-            _bufferedProvider.DiscardOnBufferOverflow = true;
+            _bufferedProvider.DiscardOnBufferOverflow = false;
 
             _output = new WaveOutEvent();
             _output.Init(_bufferedProvider);
@@ -28,9 +29,12 @@ namespace Sitrep.Audio
         public void PlaySamples(float[] samples, int sampleRate, float volume, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (sampleRate != _waveFormat.SampleRate)
+                throw new ArgumentOutOfRangeException(nameof(sampleRate), sampleRate, $"Playback sample rate {sampleRate} does not match audio device rate {_waveFormat.SampleRate}");
+
             var scaled = ApplyVolume(samples, volume);
             var bytes = ConvertTo16BitPcm(scaled);
-            _bufferedProvider.AddSamples(bytes, 0, bytes.Length);
+            BufferedAudioWriter.WriteAll(_bufferedProvider, bytes, cancellationToken, () => _disposed == 1);
         }
 
         public void PlayWithRadio(float[] ttsSamples, int sampleRate, float volume,
@@ -86,6 +90,7 @@ namespace Sitrep.Audio
 
         public void Dispose()
         {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
             _output?.Stop();
             _output?.Dispose();
         }
