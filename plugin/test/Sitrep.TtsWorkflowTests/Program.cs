@@ -137,7 +137,35 @@ finally
     try { Directory.Delete(espeakTemp, true); } catch { }
 }
 
+var blockingTts = new BlockingTts();
+using var shutdownQueue = new MessageQueue(blockingTts, new FakeAudio(), new AppConfig());
+shutdownQueue.Start();
+shutdownQueue.Enqueue(new ChatMessage { Message = "blocked", RunTts = true });
+True(blockingTts.SynthesisEntered.Wait(1000), "synthesis entered");
+var shutdownSw = Stopwatch.StartNew();
+shutdownQueue.Dispose();
+shutdownSw.Stop();
+True(shutdownQueue.WorkerStopped, "worker exited before Dispose returned");
+Equal(1, blockingTts.CancelActiveRunCalls, "active native run was cancelled");
+True(shutdownSw.Elapsed < TimeSpan.FromSeconds(2), "shutdown is bounded");
+
 Console.WriteLine("All SITREP TTS workflow contracts passed.");
+
+sealed class BlockingTts : ITtsEngine
+{
+    public readonly ManualResetEventSlim SynthesisEntered = new(false);
+    public int CancelActiveRunCalls;
+    public bool IsLoaded => true;
+    public float[] Synthesize(string text, string voice, float speed, CancellationToken cancellationToken)
+    {
+        SynthesisEntered.Set();
+        cancellationToken.WaitHandle.WaitOne();
+        cancellationToken.ThrowIfCancellationRequested();
+        return Array.Empty<float>();
+    }
+    public void CancelActiveRun() { Interlocked.Increment(ref CancelActiveRunCalls); }
+    public void Dispose() { }
+}
 
 sealed class FakeTts : ITtsEngine
 {

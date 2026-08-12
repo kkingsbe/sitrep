@@ -31,6 +31,10 @@ namespace Sitrep.Core
         private readonly AutoResetEvent _signal = new(false);
         private readonly CancellationTokenSource _cts = new();
         private Thread _worker;
+        private int _disposed;
+        private bool _workerStopped;
+
+        internal bool WorkerStopped => _workerStopped;
 
         public event System.Action<ChatMessage> OnMessageReceived;
         public event System.Action<int> OnQueueDepthChanged;
@@ -112,10 +116,24 @@ namespace Sitrep.Core
 
         public void Dispose()
         {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+
             _cts.Cancel();
-            _worker?.Join(1000);
-            _signal.Dispose();
-            _cts.Dispose();
+            _tts?.CancelActiveRun();
+            _signal.Set();
+
+            var stopped = _worker == null || _worker.Join(5000);
+            _workerStopped = stopped;
+            if (!stopped)
+            {
+                RaiseSafely(() => OnError?.Invoke("SITREP TTS worker did not stop within 5 seconds during shutdown"));
+                try { Console.Error.WriteLine("[SITREP] TTS worker failed to stop within 5 seconds"); } catch { }
+            }
+            else
+            {
+                _signal.Dispose();
+                _cts.Dispose();
+            }
         }
     }
 }

@@ -22,6 +22,7 @@ namespace Sitrep.Tts
         private bool _loaded;
         private readonly object _lock = new();
         private RunOptions _activeRunOptions;
+        private bool _disposed;
         private static readonly int EmbeddingDim = 256;
         private static bool _espeakWarningLogged;
 
@@ -299,9 +300,14 @@ namespace Sitrep.Tts
 
         public void Dispose()
         {
-            _session?.Dispose();
-            _session = null;
-            _loaded = false;
+            lock (_lock)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                _session?.Dispose();
+                _session = null;
+                _loaded = false;
+            }
         }
     }
 }

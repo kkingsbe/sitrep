@@ -40,6 +40,8 @@ namespace Sitrep
         private float _downloadProgress;
         private string _ttsError;
 
+        private readonly System.Threading.CancellationTokenSource _lifetimeCts = new();
+
         private void Awake()
         {
             if (Instance != null)
@@ -368,11 +370,14 @@ namespace Sitrep
             }
             _config?.Save();
             _harmony?.UnpatchSelf();
+            Instance = null;
+            _lifetimeCts?.Cancel();
             _queue?.Dispose();
-            _chat?.Destroy();
-            _settings?.Destroy();
             _audio?.Dispose();
             _tts?.Dispose();
+            _chat?.Destroy();
+            _settings?.Destroy();
+            _lifetimeCts?.Dispose();
             Logger.LogInfo("SITREP shut down");
         }
 
