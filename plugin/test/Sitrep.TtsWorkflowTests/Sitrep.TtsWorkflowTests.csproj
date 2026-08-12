@@ -22,5 +22,7 @@
     <Compile Include="..\..\src\Tts\VoiceEmbedding.cs" Link="Tts\VoiceEmbedding.cs" />
     <Compile Include="..\..\src\Tts\TokenBatcher.cs" Link="Tts\TokenBatcher.cs" />
     <Compile Include="..\..\src\Tts\EspeakPhonemizer.cs" Link="Tts\EspeakPhonemizer.cs" />
+    <Compile Include="..\..\src\Download\ModelResource.cs" Link="Download\ModelResource.cs" />
+    <Compile Include="..\..\src\Download\ModelDownloader.cs" Link="Download\ModelDownloader.cs" />
   </ItemGroup>
 </Project>

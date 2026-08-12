@@ -1,10 +1,13 @@
 using System.Diagnostics;
 using System.Collections.Generic;
+using System.Net;
+using System.Security.Cryptography;
 using System.Threading;
 using NAudio.Wave;
 using Sitrep.Audio;
 using Sitrep.Config;
 using Sitrep.Core;
+using Sitrep.Download;
 using Sitrep.Tts;
 
 static void Equal<T>(T expected, T actual, string name)
@@ -149,6 +152,47 @@ True(shutdownQueue.WorkerStopped, "worker exited before Dispose returned");
 Equal(1, blockingTts.CancelActiveRunCalls, "active native run was cancelled");
 True(shutdownSw.Elapsed < TimeSpan.FromSeconds(2), "shutdown is bounded");
 
+var fixtureBytes = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
+string fixtureHash;
+using (var sha = SHA256.Create())
+    fixtureHash = BitConverter.ToString(sha.ComputeHash(fixtureBytes)).Replace("-", "").ToLowerInvariant();
+var fixtureResource = new ModelResource("fixture.bin", "http://fixture.invalid", fixtureBytes.Length, fixtureHash);
+
+var resourceTemp = Path.Combine(Path.GetTempPath(), "sitrep-res-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(resourceTemp);
+var fixtureDest = Path.Combine(resourceTemp, "fixture.bin");
+try
+{
+    File.WriteAllBytes(fixtureDest, fixtureBytes);
+    True(ModelResource.ValidateFile(fixtureDest, fixtureResource), "valid bytes pass validation");
+
+    var corrupt = (byte[])fixtureBytes.Clone();
+    corrupt[0] = (byte)(corrupt[0] ^ 0xFF);
+    File.WriteAllBytes(fixtureDest, corrupt);
+    True(!ModelResource.ValidateFile(fixtureDest, fixtureResource), "same-length corrupt bytes fail validation");
+
+    File.WriteAllBytes(fixtureDest, fixtureBytes);
+    var downloadCts = new CancellationTokenSource();
+    var handler = new FakeHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StreamContent(new CancellationStream(downloadCts.Token))
+    });
+    var httpClient = new HttpClient(handler);
+    var downloadTask = ModelDownloader.DownloadResourceAsync(fixtureResource, fixtureDest, httpClient, downloadCts.Token);
+    Thread.Sleep(200);
+    downloadCts.Cancel();
+    var cancelled = false;
+    try { downloadTask.GetAwaiter().GetResult(); }
+    catch (OperationCanceledException) { cancelled = true; }
+    True(cancelled, "download observes cancellation");
+    Equal(true, fixtureBytes.SequenceEqual(File.ReadAllBytes(fixtureDest)), "previous valid destination preserved");
+    True(!Directory.GetFiles(resourceTemp, "*.download").Any(), "no .download file remains");
+}
+finally
+{
+    try { Directory.Delete(resourceTemp, true); } catch { }
+}
+
 Console.WriteLine("All SITREP TTS workflow contracts passed.");
 
 sealed class BlockingTts : ITtsEngine
@@ -189,4 +233,33 @@ sealed class FakeAudio : IAudioPlayer
     public void PlaySamples(float[] samples, int sampleRate, float volume, CancellationToken cancellationToken) { }
     public void PlayWithRadio(float[] samples, int sampleRate, float volume, long squelchMs, float signalQuality, string playerName, PlayerDspConfig playerDsp, float dspDepth, CancellationToken cancellationToken) { }
     public void Dispose() { }
+}
+
+sealed class FakeHttpHandler : HttpMessageHandler
+{
+    private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;
+    public FakeHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) { _responder = responder; }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        => Task.FromResult(_responder(request));
+}
+
+sealed class CancellationStream : Stream
+{
+    private readonly CancellationToken _ct;
+    public CancellationStream(CancellationToken ct) { _ct = ct; }
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => 0; set => throw new NotSupportedException(); }
+    public override void Flush() { }
+    public override int Read(byte[] buffer, int offset, int count) => 0;
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        await Task.Delay(Timeout.Infinite, _ct);
+        return 0;
+    }
 }

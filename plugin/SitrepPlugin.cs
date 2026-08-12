@@ -71,13 +71,17 @@ namespace Sitrep
                 Logger.LogError($"Audio init failed: {ex.Message}");
             }
 
-            if (File.Exists(_config.ModelPath) && File.Exists(_config.VoicesPath))
+            var modelValid = ModelResource.ValidateFile(_config.ModelPath, ModelResource.KokoroModel);
+            var voicesValid = ModelResource.ValidateFile(_config.VoicesPath, ModelResource.KokoroVoices);
+            if (!modelValid) QuarantineInvalidAsset(_config.ModelPath);
+            if (!voicesValid) QuarantineInvalidAsset(_config.VoicesPath);
+            if (modelValid && voicesValid)
             {
                 LoadTts();
             }
             else
             {
-                Logger.LogInfo("TTS model files not found, downloading...");
+                Logger.LogInfo("TTS model files missing or invalid, downloading...");
                 StartCoroutine(DownloadAndInitTts());
             }
 
@@ -122,6 +126,22 @@ namespace Sitrep
                 Logger.LogError($"TTS load failed: {ex.Message}");
             }
             _settings?.RefreshEngineStatus();
+        }
+
+        private static void QuarantineInvalidAsset(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+            try
+            {
+                var quarantinePath = path + ".invalid-" + System.DateTime.Now.ToString("yyyyMMddHHmmss")
+                    + "-" + System.Guid.NewGuid().ToString("N").Substring(0, 6);
+                File.Move(path, quarantinePath);
+                Logger?.LogWarning($"Quarantined invalid asset: {quarantinePath}");
+            }
+            catch (System.Exception ex)
+            {
+                Logger?.LogWarning($"Failed to quarantine invalid asset {path}: {ex.Message}");
+            }
         }
 
         private static string ResolveEspeakRoot()
@@ -184,8 +204,8 @@ namespace Sitrep
             _settings?.RefreshEngineStatus();
 
             long lastLog = -1;
-            var modelTask = ModelDownloader.DownloadFileAsync(
-                ModelDownloader.ModelUrl, _config.ModelPath,
+            var modelTask = ModelDownloader.DownloadResourceAsync(
+                ModelResource.KokoroModel, _config.ModelPath, _lifetimeCts.Token,
                 (read, total) =>
                 {
                     var pct = total > 0 ? (float)read / total : 0f;
@@ -204,10 +224,16 @@ namespace Sitrep
                 });
 
             while (!modelTask.IsCompleted) yield return null;
-            if (modelTask.IsFaulted)
+            if (modelTask.IsFaulted || modelTask.IsCanceled)
             {
+                var ex = modelTask.IsFaulted ? modelTask.Exception?.GetBaseException() : null;
+                if (modelTask.IsCanceled || ex is System.OperationCanceledException)
+                {
+                    _isDownloading = false;
+                    yield break;
+                }
                 _downloadStatus = "Model download failed!";
-                _ttsError = modelTask.Exception?.InnerException?.Message ?? _downloadStatus;
+                _ttsError = ex?.Message ?? _downloadStatus;
                 Logger.LogError($"Model download failed: {_ttsError}");
                 _isDownloading = false;
                 _settings?.RefreshEngineStatus();
@@ -220,8 +246,8 @@ namespace Sitrep
             _settings?.RefreshEngineStatus();
 
             lastLog = -1;
-            var voicesTask = ModelDownloader.DownloadFileAsync(
-                ModelDownloader.VoicesUrl, _config.VoicesPath,
+            var voicesTask = ModelDownloader.DownloadResourceAsync(
+                ModelResource.KokoroVoices, _config.VoicesPath, _lifetimeCts.Token,
                 (read, total) =>
                 {
                     var pct = total > 0 ? (float)read / total : 0f;
@@ -240,10 +266,16 @@ namespace Sitrep
                 });
 
             while (!voicesTask.IsCompleted) yield return null;
-            if (voicesTask.IsFaulted)
+            if (voicesTask.IsFaulted || voicesTask.IsCanceled)
             {
+                var ex = voicesTask.IsFaulted ? voicesTask.Exception?.GetBaseException() : null;
+                if (voicesTask.IsCanceled || ex is System.OperationCanceledException)
+                {
+                    _isDownloading = false;
+                    yield break;
+                }
                 _downloadStatus = "Voices download failed!";
-                _ttsError = voicesTask.Exception?.InnerException?.Message ?? _downloadStatus;
+                _ttsError = ex?.Message ?? _downloadStatus;
                 Logger.LogError($"Voices download failed: {_ttsError}");
                 _isDownloading = false;
                 _settings?.RefreshEngineStatus();
