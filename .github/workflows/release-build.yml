@@ -90,6 +90,9 @@ jobs:
           echo "NuclearOptionRoot=$game" >> "$GITHUB_ENV"
 
       # ---- Build ----
+      - name: Run TTS workflow contracts
+        run: dotnet run --project plugin/test/Sitrep.TtsWorkflowTests/Sitrep.TtsWorkflowTests.csproj -c Release
+
       - name: Build test harness (compile smoke check of shared sources)
         run: dotnet build plugin/test/TtsTest/TtsTest.csproj -c Release
 

@@ -95,6 +95,30 @@ README.md
 3. `dotnet build plugin\Sitrep.csproj -c Debug` — auto-deploys to the game
 4. Press **F6** in-game — ScriptEngine hot-reloads `Sitrep.dll` from `BepInEx/scripts/`
 
+### Contract tests (no game instance required)
+
+The workflow contract suite verifies queue correctness, voice-style selection, token batching, audio backpressure, espeak path resolution, verified downloads, shutdown ordering, load coordination, and per-player DSP overrides:
+
+```powershell
+dotnet run --project plugin\test\Sitrep.TtsWorkflowTests -c Release
+dotnet run --project plugin\test\Sitrep.UiContractTests -c Release
+```
+
+The full automated verification set is:
+
+```powershell
+dotnet run --project plugin\test\Sitrep.TtsWorkflowTests -c Release
+dotnet run --project plugin\test\Sitrep.UiContractTests -c Release
+dotnet build plugin\test\TtsTest\TtsTest.csproj -c Release
+dotnet build plugin\Sitrep.csproj -c Release
+```
+
+Run the contracts before the harness and plugin builds so regressions surface first. CI runs the workflow contracts in `.github/workflows/release-build.yml`.
+
+### F6 hot-reload verification
+
+When verifying a hot reload, the acceptance step must include **one message actively synthesizing** and **one message queued behind it** — confirm the in-flight message is cancelled cleanly (no lingering espeak process, no disposed-object exception) and the queued message still speaks after the reload.
+
 ### TTS iteration outside the game (no game instance required)
 
 The standalone harness at `plugin/test/TtsTest/` links the same TTS + Audio sources via `<Compile Include="..\..\src\**\*.cs">`:
