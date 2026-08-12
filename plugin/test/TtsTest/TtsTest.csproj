@@ -12,6 +12,7 @@
     <PackageReference Include="NAudio" Version="2.2.*" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\..\src\Core\ITtsEngine.cs" Link="ITtsEngine.cs" />
     <Compile Include="..\..\src\Tts\TtsEngine.cs" Link="TtsEngine.cs" />
     <Compile Include="..\..\src\Tts\VoiceMetadata.cs" Link="VoiceMetadata.cs" />
     <Compile Include="..\..\src\Audio\RadioChannel.cs" Link="RadioChannel.cs" />

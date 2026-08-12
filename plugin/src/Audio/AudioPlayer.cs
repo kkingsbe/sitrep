@@ -1,10 +1,11 @@
 using NAudio.Wave;
 using Sitrep.Config;
 using System;
+using System.Threading;
 
 namespace Sitrep.Audio
 {
-    public class AudioPlayer : IDisposable
+    public class AudioPlayer : IAudioPlayer
     {
         private IWavePlayer _output;
         private BufferedWaveProvider _bufferedProvider;
@@ -24,8 +25,9 @@ namespace Sitrep.Audio
 
         public int QueueDepth => (_bufferedProvider?.BufferedBytes ?? 0) / (_waveFormat.Channels * 2);
 
-        public void PlaySamples(float[] samples, int sampleRate, float volume)
+        public void PlaySamples(float[] samples, int sampleRate, float volume, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var scaled = ApplyVolume(samples, volume);
             var bytes = ConvertTo16BitPcm(scaled);
             _bufferedProvider.AddSamples(bytes, 0, bytes.Length);
@@ -33,8 +35,9 @@ namespace Sitrep.Audio
 
         public void PlayWithRadio(float[] ttsSamples, int sampleRate, float volume,
             long squelchMs, float signalQuality, string playerName,
-            PlayerDspConfig playerDsp, float dspDepth)
+            PlayerDspConfig playerDsp, float dspDepth, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var channel = new RadioChannel(sampleRate, signalQuality, playerName, playerDsp);
             var processed = channel.ProcessBuffer(ttsSamples);
 
@@ -50,7 +53,7 @@ namespace Sitrep.Audio
             mixed.CopyTo(final, squelchPre.Length);
             squelchPost.CopyTo(final, squelchPre.Length + mixed.Length);
 
-            PlaySamples(final, sampleRate, volume);
+            PlaySamples(final, sampleRate, volume, cancellationToken);
         }
 
         private static float[] ApplyVolume(float[] samples, float volume)

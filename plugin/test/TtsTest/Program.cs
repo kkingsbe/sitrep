@@ -55,7 +55,7 @@ catch (Exception ex) { Console.Error.WriteLine($"FAILED: {ex.Message}"); return 
 
 Console.Write($"Synthesizing: \"{text}\"... ");
 float[] samples;
-try { samples = tts.Synthesize(text, voice, 1.0f); }
+try { samples = tts.Synthesize(text, voice, 1.0f, System.Threading.CancellationToken.None); }
 catch (Exception ex) { Console.Error.WriteLine($"FAILED: {ex.Message}"); return 1; }
 Console.WriteLine($"OK ({samples.Length} samples, ~{samples.Length / 24000.0:F1}s)");
 

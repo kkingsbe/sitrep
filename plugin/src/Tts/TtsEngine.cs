@@ -7,12 +7,14 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
+using Sitrep.Core;
 
 namespace Sitrep.Tts
 {
-    public class TtsEngine : IDisposable
+    public class TtsEngine : ITtsEngine
     {
         private readonly string _modelPath;
         private readonly string _voicesPath;
@@ -50,8 +52,9 @@ namespace Sitrep.Tts
             _loaded = true;
         }
 
-        public float[] Synthesize(string text, string voice, float speed)
+        public float[] Synthesize(string text, string voice, float speed, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!_loaded) throw new InvalidOperationException("TTS not loaded");
             if (string.IsNullOrEmpty(text)) return Array.Empty<float>();
 
@@ -73,6 +76,10 @@ namespace Sitrep.Tts
                 DebugLog($"Synthesize -> samples={samples.Length}");
                 return samples;
             }
+        }
+
+        public void CancelActiveRun()
+        {
         }
 
         private float[] Infer(int[] tokens, float[] style, float speed)

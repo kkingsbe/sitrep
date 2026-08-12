@@ -87,7 +87,7 @@ namespace Sitrep.Core
                         : VoiceResolver.Resolve(_config, player);
                     var dsp = VoiceResolver.ResolveDsp(_config, player);
 
-                    var samples = tts.Synthesize(msg.Message, voice, _config.Speed);
+                    var samples = tts.Synthesize(msg.Message, voice, _config.Speed, System.Threading.CancellationToken.None);
 
                     if (_audio != null)
                     {
@@ -95,11 +95,12 @@ namespace Sitrep.Core
                         if (radio)
                         {
                             _audio.PlayWithRadio(samples, 24000, _config.Volume, 200,
-                                _config.SignalQuality, player, dsp, _config.DspDepth);
+                                _config.SignalQuality, player, dsp, _config.DspDepth,
+                                System.Threading.CancellationToken.None);
                         }
                         else
                         {
-                            _audio.PlaySamples(samples, 24000, _config.Volume);
+                            _audio.PlaySamples(samples, 24000, _config.Volume, System.Threading.CancellationToken.None);
                         }
                     }
 
