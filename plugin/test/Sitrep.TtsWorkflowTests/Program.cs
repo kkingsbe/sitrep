@@ -223,6 +223,29 @@ var failResult = TtsLoadCoordinator.CreateAndLoad(
 True(!failResult.IsReady && !failResult.IsCancelled && !string.IsNullOrEmpty(failResult.Error), "failed load returns Error");
 True(failEngine.Disposed, "failed partially constructed engine is disposed");
 
+var sine = Enumerable.Range(0, 24000 / 4).Select(i => (float)Math.Sin(2.0 * Math.PI * 200 * i / 24000.0)).ToArray();
+
+var sharedCfg = new PlayerDspConfig { FilterOffset = 0.3f, NoiseFloorOffset = 0.2f, HumOffset = 0.4f, DriveOffset = 0.6f };
+var detA = new RadioChannel(24000, 0.7f, "Alpha1", sharedCfg).ProcessBuffer(sine);
+var detB = new RadioChannel(24000, 0.7f, "Alpha1", sharedCfg).ProcessBuffer(sine);
+Equal(true, detA.SequenceEqual(detB), "identical player and overrides are deterministic");
+
+var noiseCfg = new PlayerDspConfig { FilterOffset = 0.3f, NoiseFloorOffset = 0.9f, HumOffset = 0.4f, DriveOffset = 0.6f };
+var noiseOut = new RadioChannel(24000, 0.7f, "Alpha1", noiseCfg).ProcessBuffer(sine);
+True(!detA.SequenceEqual(noiseOut), "NoiseFloorOffset change alters output");
+
+var humCfg = new PlayerDspConfig { FilterOffset = 0.3f, NoiseFloorOffset = 0.2f, HumOffset = 0.9f, DriveOffset = 0.6f };
+var humOut = new RadioChannel(24000, 0.7f, "Alpha1", humCfg).ProcessBuffer(sine);
+True(!detA.SequenceEqual(humOut), "HumOffset change alters output");
+
+var driveCfg = new PlayerDspConfig { FilterOffset = 0.3f, NoiseFloorOffset = 0.2f, HumOffset = 0.4f, DriveOffset = 0.9f };
+var driveOut = new RadioChannel(24000, 0.7f, "Alpha1", driveCfg).ProcessBuffer(sine);
+True(!detA.SequenceEqual(driveOut), "DriveOffset change alters output");
+
+var nullOutA = new RadioChannel(24000, 0.7f, "PlayerOne", null).ProcessBuffer(sine);
+var nullOutB = new RadioChannel(24000, 0.7f, "PlayerTwo", null).ProcessBuffer(sine);
+True(!nullOutA.SequenceEqual(nullOutB), "different players differ with null overrides");
+
 Console.WriteLine("All SITREP TTS workflow contracts passed.");
 
 sealed class TrackingTts : ITtsEngine

@@ -12,8 +12,12 @@ namespace Sitrep.Audio
         private readonly BiquadFilter _lowpass;
         private readonly BiquadFilter _peak;
         private readonly CvsdCodec _cvsd;
-        private readonly PlayerDspConfig _playerDsp;
         private readonly Random _rng;
+        private readonly uint _playerHash;
+        private readonly float _filterOffset;
+        private readonly float _noiseOffset;
+        private readonly float _humOffset;
+        private readonly float _driveOffset;
 
         private double _envelope;
         private double _attackCoeff;
@@ -24,17 +28,17 @@ namespace Sitrep.Audio
         {
             _sampleRate = sampleRate;
             _signalQuality = signalQuality;
-            _playerDsp = playerDsp;
-            var hash = Djb2Hash(playerName ?? "");
-            _rng = new Random((int)hash);
+            _playerHash = Djb2Hash(playerName ?? "");
+            _rng = new Random((int)_playerHash);
 
-            var filterOffset = playerDsp?.FilterOffset ?? SeedF32(hash, 0.0f, 1.0f);
-            var noiseOffset = playerDsp?.NoiseFloorOffset ?? SeedF32(hash + 1, 0.0f, 1.0f);
-            var humOffset = playerDsp?.HumOffset ?? SeedF32(hash + 2, 0.0f, 1.0f);
+            _filterOffset = Clamp01(playerDsp?.FilterOffset ?? SeedF32(_playerHash, 0.0f, 1.0f));
+            _noiseOffset = Clamp01(playerDsp?.NoiseFloorOffset ?? SeedF32(_playerHash + 1, 0.0f, 1.0f));
+            _humOffset = Clamp01(playerDsp?.HumOffset ?? SeedF32(_playerHash + 2, 0.0f, 1.0f));
+            _driveOffset = Clamp01(playerDsp?.DriveOffset ?? SeedF32(_playerHash + 3, 0.0f, 1.0f));
 
-            var hpFreq = (int)(300.0 * (0.9 + filterOffset * 0.2));
-            var lpFreq = (int)(3000.0 * (0.9 + filterOffset * 0.2));
-            var peakFreq = (int)(2300.0 * (0.9 + filterOffset * 0.2));
+            var hpFreq = (int)(300.0 * (0.9 + _filterOffset * 0.2));
+            var lpFreq = (int)(3000.0 * (0.9 + _filterOffset * 0.2));
+            var peakFreq = (int)(2300.0 * (0.9 + _filterOffset * 0.2));
 
             _highpass = BiquadFilter.Highpass(sampleRate, hpFreq, 0.707);
             _lowpass = BiquadFilter.Lowpass(sampleRate, lpFreq, 0.707);
@@ -61,7 +65,7 @@ namespace Sitrep.Audio
             {
                 var hp = _highpass.Process(samples[i]);
                 var comp = Compress(hp);
-                var sat = SoftClip((float)comp);
+                var sat = SoftClip((float)comp, _driveOffset);
                 var lp = _lowpass.Process(sat);
                 processed[i] = _peak.Process(lp);
             }
@@ -81,7 +85,7 @@ namespace Sitrep.Audio
             var cracklePositions = GenerateCracklePositions(len);
 
             // Stage 5e: Apply noise, hum, flutter, dropout
-            var flutterFreq = 2.0f + SeedF32(Djb2Hash(""), 0.0f, 1.0f) * 4.0f;
+            var flutterFreq = 2.0f + SeedF32(_playerHash, 0.0f, 1.0f) * 4.0f;
             var flutterDepth = (1.0f - _signalQuality) * 0.15f;
 
             for (int i = 0; i < len; i++)
@@ -194,7 +198,7 @@ namespace Sitrep.Audio
 
         private float NoiseLevel()
         {
-            var noiseBase = 0.035f * (0.7f + SeedF32(Djb2Hash(""), 0.0f, 1.0f) * 0.6f);
+            var noiseBase = 0.035f * (0.7f + _noiseOffset * 0.6f);
             return noiseBase * (1.0f + 2.0f * (1.0f - _signalQuality));
         }
 
@@ -214,7 +218,7 @@ namespace Sitrep.Audio
 
         private float HumLevel()
         {
-            var humBase = 0.010f * (0.7f + SeedF32(Djb2Hash("") + 1, 0.0f, 1.0f) * 0.6f);
+            var humBase = 0.010f * (0.7f + _humOffset * 0.6f);
             return humBase * (1.0f + 0.5f * (1.0f - _signalQuality));
         }
 
@@ -269,12 +273,20 @@ namespace Sitrep.Audio
             return positions;
         }
 
-        private static float SoftClip(float input)
+        private static float SoftClip(float input, float drive)
         {
+            var d = 1.0f + drive * 0.5f;
             if (input > 0.0f)
-                return 1.0f - (float)Math.Exp(-input * 2.0);
+                return 1.0f - (float)Math.Exp(-input * 2.0 * d);
             else
-                return -1.0f + (float)Math.Exp(input * 2.0);
+                return -1.0f + (float)Math.Exp(input * 2.0 * d);
+        }
+
+        private static float Clamp01(float v)
+        {
+            if (v < 0.0f) return 0.0f;
+            if (v > 1.0f) return 1.0f;
+            return v;
         }
 
         private static uint Djb2Hash(string s)
