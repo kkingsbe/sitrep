@@ -38,7 +38,7 @@ namespace Sitrep.Audio
         }
 
         public void PlayWithRadio(float[] ttsSamples, int sampleRate, float volume,
-            long squelchMs, float signalQuality, string playerName,
+            long squelchMs, float squelchVolume, float signalQuality, string playerName,
             PlayerDspConfig playerDsp, float dspDepth, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -50,8 +50,8 @@ namespace Sitrep.Audio
             for (int i = 0; i < ttsSamples.Length; i++)
                 mixed[i] = ttsSamples[i] * (1f - depth) + processed[i] * depth;
 
-            var squelchPre = channel.GenerateSquelch(squelchMs, true);
-            var squelchPost = channel.GenerateSquelch(squelchMs, true);
+            var squelchPre = channel.GenerateSquelch(squelchMs, true, squelchVolume);
+            var squelchPost = channel.GenerateSquelch(squelchMs, true, squelchVolume);
             var final = new float[squelchPre.Length + mixed.Length + squelchPost.Length];
             squelchPre.CopyTo(final, 0);
             mixed.CopyTo(final, squelchPre.Length);

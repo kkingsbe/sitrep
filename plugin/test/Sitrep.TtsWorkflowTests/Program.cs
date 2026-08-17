@@ -293,7 +293,7 @@ sealed class FakeTts : ITtsEngine
 sealed class FakeAudio : IAudioPlayer
 {
     public void PlaySamples(float[] samples, int sampleRate, float volume, CancellationToken cancellationToken) { }
-    public void PlayWithRadio(float[] samples, int sampleRate, float volume, long squelchMs, float signalQuality, string playerName, PlayerDspConfig playerDsp, float dspDepth, CancellationToken cancellationToken) { }
+    public void PlayWithRadio(float[] samples, int sampleRate, float volume, long squelchMs, float squelchVolume, float signalQuality, string playerName, PlayerDspConfig playerDsp, float dspDepth, CancellationToken cancellationToken) { }
     public void Dispose() { }
 }
 

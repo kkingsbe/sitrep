@@ -91,8 +91,8 @@ namespace Sitrep.Core
                     {
                         var samples = tts.Synthesize(job.Message.Message, job.Voice, job.Speed, _cts.Token);
                         if (job.RadioEffect)
-                            _audio?.PlayWithRadio(samples, 24000, job.Volume, 200, job.SignalQuality,
-                                job.Player, job.PlayerDsp, job.DspDepth, _cts.Token);
+                            _audio?.PlayWithRadio(samples, 24000, job.Volume, 200, job.SquelchVolume,
+                                job.SignalQuality, job.Player, job.PlayerDsp, job.DspDepth, _cts.Token);
                         else
                             _audio?.PlaySamples(samples, 24000, job.Volume, _cts.Token);
                         RaiseSafely(() => OnSpeaking?.Invoke(job.Message.Message));

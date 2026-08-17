@@ -21,6 +21,7 @@ namespace Sitrep.Config
         public float SignalQuality { get; set; } = 0.7f;
         public Dictionary<string, PlayerDspConfig> PlayerDspOverrides { get; set; } = new();
         public float DspDepth { get; set; } = 1.0f;
+        public float SquelchVolume { get; set; } = 1.0f;
         public bool AutoAssignVoices { get; set; } = false;
         public bool ChatOverlayEnabled { get; set; } = false;
 
@@ -49,7 +50,7 @@ namespace Sitrep.Config
             var voice = !string.IsNullOrEmpty(msg.VoiceId) ? msg.VoiceId : VoiceResolver.Resolve(this, player);
             var dspCopy = VoiceResolver.ResolveDsp(this, player)?.Copy();
             var radio = msg.RadioEffectOverride ?? RadioEffect;
-            return new SpeechJob(msg, player, voice, isBlacklisted, Speed, Volume, radio, SignalQuality, DspDepth, dspCopy);
+            return new SpeechJob(msg, player, voice, isBlacklisted, Speed, Volume, radio, SignalQuality, DspDepth, SquelchVolume, dspCopy);
         }
 
         public static AppConfig Load()

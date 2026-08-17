@@ -473,6 +473,8 @@ namespace Sitrep
             {
                 if (m.Name.StartsWith("UserCode_RpcServerMessage"))
                     harmony.Patch(m, postfix: new HarmonyMethod(typeof(Patches), "OnRpcServer"));
+                else if (m.Name.StartsWith("UserCode_RpcTargetServerMessage"))
+                    harmony.Patch(m, postfix: new HarmonyMethod(typeof(Patches), "OnRpcTargetServer"));
                 else if (m.Name.StartsWith("UserCode_TargetReceiveMessage"))
                     harmony.Patch(m, postfix: new HarmonyMethod(typeof(Patches), "OnTargetReceive"));
             }
@@ -493,6 +495,11 @@ namespace Sitrep
             SitrepPlugin.SendToAll("msg", "", message, runTtsIfEnabled);
         }
 
+        public static void OnRpcTargetServer(INetworkPlayer _, string message, bool runTtsIfEnabled)
+        {
+            SitrepPlugin.SendToAll("msg", "", message, runTtsIfEnabled);
+        }
+
         [HarmonyPrefix]
         [HarmonyPatch(typeof(Rewired.Player), "GetAxis", new System.Type[] { typeof(string) })]
         public static bool GetAxisBlockZoom(string actionName, ref float __result)
@@ -507,13 +514,15 @@ namespace Sitrep
 
         public static void OnTargetReceive(INetworkPlayer _, string message, Player player, bool allChat)
         {
+            if (player != null && player.IsLocalPlayer)
+                return;
             string name = "";
             if (player != null)
             {
                 try { name = player.GetDisplayName(NuclearOption.Networking.PlayerNameContext.ChatOrLeaderboard); } catch { }
                 if (string.IsNullOrEmpty(name)) { try { name = player.SteamID.ToString(); } catch { } }
             }
-            SitrepPlugin.SendToAll("target", name, message, false);
+            SitrepPlugin.SendToAll("target", name, message, true);
         }
     }
 }

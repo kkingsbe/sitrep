@@ -67,7 +67,7 @@ Speaker/headphones
 
 `SettingsPanel` owns a session-only Clean/Radio preview mode. Both the footer Preview action and each voice-row speaker pass an explicit radio override through `SitrepPlugin.TestVoice` to `MessageQueue`, so samples always use the mode shown in the footer. This preview choice does not modify the saved global radio setting.
 
-The Radio tab derives its selected preset from `radio_effect`, `signal_quality`, and `dsp_depth`. Clean is the sole bypass state; exact preset values select their named card, while manual values display Custom. The header reads a `TtsStatusSnapshot` supplied by `SitrepPlugin`, distinguishing model download/loading, ready, and actionable error states.
+The Radio tab derives its selected preset from `radio_effect`, `signal_quality`, and `dsp_depth`. Clean is the sole bypass state; exact preset values select their named card, while manual values display Custom. `squelch_volume` scales the pre/post static burst independently of the preset mapping, so preset cards stay highlighted while it is adjusted. The header reads a `TtsStatusSnapshot` supplied by `SitrepPlugin`, distinguishing model download/loading, ready, and actionable error states.
 
 ## Audio DSP Chain
 
@@ -80,7 +80,7 @@ The Radio tab derives its selected preset from `radio_effect`, `signal_quality`,
 5. **Noise / hum / flutter / dropouts / crackle** — modulated by `signal_quality` (0.0–1.0)
 6. **CVSD bitcrush** — 16 kbps 1-bit delta-sigma encoding
 
-Per-player deterministic DSP variation via `hash_player_name()` (DJB2) → `seed_f32()`. All four per-player offsets — `filter`, `noise floor`, `hum`, and `drive` — are resolved once in the channel constructor from explicit overrides (clamped to 0..1) or the player-derived seed, and every one is applied to its stage. Wet/dry mix via `dsp_depth`.
+Per-player deterministic DSP variation via `hash_player_name()` (DJB2) → `seed_f32()`. All four per-player offsets — `filter`, `noise floor`, `hum`, and `drive` — are resolved once in the channel constructor from explicit overrides (clamped to 0..1) or the player-derived seed, and every one is applied to its stage. Wet/dry mix via `dsp_depth`. Each transmission is wrapped in a bandpassed static burst (`GenerateSquelch`) scaled by `squelch_volume` (0.0–1.0), with a short click at the leading edge.
 
 ## Reliability Invariants
 

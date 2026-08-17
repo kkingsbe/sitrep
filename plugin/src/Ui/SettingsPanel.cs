@@ -31,7 +31,7 @@ namespace Sitrep.Ui
         private readonly System.Action<bool> _onChatToggle;
         private readonly System.Func<TtsStatusSnapshot> _statusProvider;
 
-        private bool _visible = true;
+        private bool _visible = false;
         private bool _dirty;
         private GameObject _root;
         private RectTransform _panelRt;
@@ -65,6 +65,7 @@ namespace Sitrep.Ui
         // radio tab
         private UiFactory.SliderRow _qualitySlider;
         private UiFactory.SliderRow _depthSlider;
+        private UiFactory.SliderRow _squelchVolumeSlider;
         private readonly List<PresetRefs> _presets = new List<PresetRefs>();
         private TextMeshProUGUI _customPresetLabel;
 
@@ -160,6 +161,7 @@ namespace Sitrep.Ui
             ApplyUiScale(_config.UiScale);
             RefreshFooterStatus();
             RefreshEngineStatus();
+            _root.SetActive(false);
         }
 
         private void BuildHeader()
@@ -941,6 +943,17 @@ namespace Sitrep.Ui
                 }),
                 f => f.ToString("0.00"));
             ConstrainWidth(pane.transform, _depthSlider.Slider.transform.parent.gameObject, 0.72f, 36);
+
+            _squelchVolumeSlider = UiFactory.CreateSliderRow(pane.transform, "SquelchRow",
+                "Squelch volume (0-1)",
+                0f, 1f, _config.SquelchVolume,
+                new UnityEngine.Events.UnityAction<float>(val =>
+                {
+                    _config.SquelchVolume = val;
+                    MarkDirty();
+                }),
+                f => f.ToString("0.00"), resetValue: 1.0f);
+            ConstrainWidth(pane.transform, _squelchVolumeSlider.Slider.transform.parent.gameObject, 0.72f, 36);
 
             var pathSep = UiFactory.CreateBar(pane.transform, "PathSep", UiColors.BorderSubtle);
             AddLayout(pathSep.gameObject, preferredHeight: 1);

@@ -20,6 +20,7 @@ float signalQuality = 0.7f;
 float dspDepth = 1.0f;
 string playerName = "TestPilot";
 long squelchMs = 200;
+float squelchVolume = 1.0f;
 
 for (int i = 0; i < cmdArgs.Length; i++)
 {
@@ -29,6 +30,7 @@ for (int i = 0; i < cmdArgs.Length; i++)
     if ((cmdArgs[i] == "--depth" || cmdArgs[i] == "-d") && i + 1 < cmdArgs.Length) float.TryParse(cmdArgs[++i], out dspDepth);
     if ((cmdArgs[i] == "--player") && i + 1 < cmdArgs.Length) playerName = cmdArgs[++i];
     if ((cmdArgs[i] == "--squelch" || cmdArgs[i] == "-s") && i + 1 < cmdArgs.Length) long.TryParse(cmdArgs[++i], out squelchMs);
+    if ((cmdArgs[i] == "--squelch-vol") && i + 1 < cmdArgs.Length) float.TryParse(cmdArgs[++i], out squelchVolume);
 }
 
 Console.WriteLine($"Model: {modelPath} ({(File.Exists(modelPath) ? new FileInfo(modelPath).Length / 1024 / 1024 + " MB" : "NOT FOUND")})");
@@ -39,7 +41,7 @@ if (radio)
     Console.WriteLine($"  Signal Quality: {signalQuality:F2}");
     Console.WriteLine($"  DSP Depth: {dspDepth:F2}");
     Console.WriteLine($"  Player: {playerName}");
-    Console.WriteLine($"  Squelch: {squelchMs}ms");
+    Console.WriteLine($"  Squelch: {squelchMs}ms (vol {squelchVolume:F2})");
 }
 
 if (!File.Exists(modelPath) || !File.Exists(voicesPath))
@@ -74,8 +76,8 @@ if (radio)
     for (int i = 0; i < samples.Length; i++)
         output[i] = samples[i] * (1f - depth) + processed[i] * depth;
 
-    var pre = channel.GenerateSquelch(squelchMs, true);
-    var post = channel.GenerateSquelch(squelchMs, false);
+    var pre = channel.GenerateSquelch(squelchMs, true, squelchVolume);
+    var post = channel.GenerateSquelch(squelchMs, false, squelchVolume);
     var combined = new float[pre.Length + output.Length + post.Length];
     pre.CopyTo(combined, 0);
     output.CopyTo(combined, pre.Length);

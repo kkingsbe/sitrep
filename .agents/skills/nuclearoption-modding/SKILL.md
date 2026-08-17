@@ -203,9 +203,30 @@ For keybindings:
 var key = Config.Bind("Hotkeys", "ActionKey", new KeyboardShortcut(KeyCode.F5));
 ```
 
+## CI Build via GitHub Actions
+
+The standard setup builds on Linux (`ubuntu-24.04`) **without a local game install** by reconstructing the expected `NuclearOptionRoot` layout from reference assemblies. Model your workflow on SITREP's `.github/workflows/release-build.yml`.
+
+### How it works
+
+1. **Checkout + `actions/setup-dotnet`** (`.NET 8.0.x`).
+2. **Game reference assemblies** — the free Nuclear Option **dedicated server** (Steam app `3930080`) is downloaded via SteamCMD and provides `Assembly-CSharp.dll`, `Mirage.dll`, `Rewired_Core.dll`, UnityEngine modules, etc. Cache the managed folder (e.g. `~/nomod-managed`, key `nomod-managed-v1`). SteamCMD is flaky on CI — install it with `sudo add-apt-repository multiverse` + `sudo apt-get install steamcmd`, and retry `+app_update 3930080 validate` up to 3 times, clearing Steam's `appcache` between attempts. Free dedicated-server apps like this one are the community standard for CI refs (no paid game install needed).
+3. **BepInEx core refs** — download the official `BepInEx_win_x64_5.4.23.4.zip` and extract `BepInEx.dll` + `0Harmony.dll` from `BepInEx/core/`.
+4. **Reconstruct `NuclearOptionRoot`** — copy managed assemblies to `<temp>/game/NuclearOption_Data/Managed/`, BepInEx core to `<temp>/game/BepInEx/core/`, then set `NuclearOptionRoot=$temp/game` via `$GITHUB_ENV`. Your `.csproj` HintPaths then resolve exactly as they do locally.
+5. **Build** — `dotnet build -c Release` for both the test harness (if any, as a compile smoke check of shared sources) and the plugin.
+6. **Verify the distribution zip** — a quick script asserts required files exist (e.g. `Sitrep.dll`, native runtime dll, `espeak/espeak-ng.exe`).
+7. **Publish** — `actions/upload-artifact@v4`, then `softprops/action-gh-release@v2` to attach the zip (only on tag pushes).
+
+### Workflow wiring
+
+- **Triggers**: `push: tags: ["v*"]` and `workflow_dispatch` (manual build without a release). `permissions: contents: write` is needed for the Release step.
+- **Concurrency**: `group: release-build-${{ github.ref }}` with `cancel-in-progress: true` so only one build per ref runs.
+- **Release vs artifact**: `softprops/action-gh-release` step should be guarded with `if: startsWith(github.ref, 'refs/tags/')` so manual runs only upload the artifact.
+- The release zip should be produced by the build itself — a `CreateDistZip` MSBuild target (`AfterTargets="Build"`, `Configuration == Release`) that stages a flat, NOMM-compatible archive (see below). Native DLLs (e.g. Windows `onnxruntime.dll`) should be pulled from their NuGet package (`runtimes/win-x64/native/`) so a Linux CI ships the correct win-x64 binary.
+
 ## Publishing to NOMM (NOMNOM Registry)
 
-[NOMM](https://github.com/Combat787/NOMM) is the community mod manager; [NOMNOM](https://github.com/KopterBuzz/NOMNOM) is its self-updating package registry. To be installable via NOMM a mod must be registered in a `modManifests/*.json` manifest in the NOMNOM repo.
+[NOMM](https://github.com/Combat787/NOMM) is the community **mod manager** — a desktop app that downloads and installs Nuclear Option mods. [NOMNOM](https://github.com/KopterBuzz/NOMNOM) is its self-updating **package registry** (a GitHub repo of manifests). To be installable via NOMM a mod must be registered in a `modManifests/*.json` manifest in the NOMNOM repo; NOMM reads that registry to present installable mods and auto-updates them. The CI workflow above is the prerequisite that makes a mod publishable.
 
 ### Acceptance Policy (required to pass review)
 
@@ -266,6 +287,7 @@ Key fields:
 
 | Mod | Author | Notable For |
 |-----|--------|-------------|
+| [SITREP](https://github.com/KopterBuzz/no-sitrep) | KopterBuzz | SteamCMD CI build (dedicated-server refs, cached), flat NOMM zip + release workflow |
 | [no-autopilot-mod](https://github.com/qwerty1423/no-autopilot-mod) | qwerty1423 | Most complex mod (824 commits). Docker build, AssemblyPublicizer, thorough OnDestroy cleanup, PID profiles |
 | [NuclearMods](https://github.com/nikkorap/NuclearMods) | nikkorap | 10+ mod collection. Canonical `Config.Bind()` usage, source-gen PluginInfo |
 | [NuclearOptionSDK](https://github.com/Mursisru/NuclearOptionSDK) | Mursisru | WebSocket bridge, Roslyn REPL, scene explorer |

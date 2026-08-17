@@ -119,7 +119,7 @@ namespace Sitrep.Audio
             return processed;
         }
 
-        public float[] GenerateSquelch(long durationMs, bool includeClick)
+        public float[] GenerateSquelch(long durationMs, bool includeClick, float volume = 1.0f)
         {
             var numSamples = (int)(_sampleRate * durationMs / 1000);
             if (numSamples == 0)
@@ -153,6 +153,13 @@ namespace Sitrep.Audio
                 var t = (float)i / fadeLen;
                 result[i] *= t * 0.25f;
                 result[numSamples - 1 - i] *= t * 0.25f;
+            }
+
+            var sqVol = Clamp01(volume);
+            if (sqVol < 1.0f)
+            {
+                for (int i = 0; i < numSamples; i++)
+                    result[i] *= sqVol;
             }
 
             return result;

@@ -146,6 +146,7 @@ Flags:
 | `--depth` / `-d` | 1.0 | DSP wet/dry mix 0.0–1.0 |
 | `--player` | `TestPilot` | Player name (affects DSP variation) |
 | `--squelch` / `-s` | 200 | Squelch duration in ms |
+| `--squelch-vol` | 1.0 | Squelch static volume 0.0–1.0 |
 
 Output WAVs: `%APPDATA%/sitrep/test-output.wav` (clean) or `test-output-radio.wav` (with DSP).
 
@@ -154,8 +155,8 @@ Output WAVs: `%APPDATA%/sitrep/test-output.wav` (clean) or `test-output-radio.wa
 ## Config Persistence
 
 - **Path**: `%APPDATA%/sitrep/config.json`
-- **Fields**: `selected_voice`, `speed`, `volume`, `model_path`, `voices_path`, `favorite_voices`, `radio_effect`, `ui_scale`, `blacklisted_players`, `player_voice_overrides`, `signal_quality`, `player_dsp_overrides`, `dsp_depth`
-- **Defaults**: voice `af_heart`, speed 1.0, volume 3.0, radio effect on, signal quality 0.7, dsp depth 1.0
+- **Fields**: `selected_voice`, `speed`, `volume`, `model_path`, `voices_path`, `favorite_voices`, `radio_effect`, `ui_scale`, `blacklisted_players`, `player_voice_overrides`, `signal_quality`, `player_dsp_overrides`, `dsp_depth`, `squelch_volume`
+- **Defaults**: voice `af_heart`, speed 1.0, volume 3.0, radio effect on, signal quality 0.7, dsp depth 1.0, squelch volume 1.0
 
 ---
 

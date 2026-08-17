@@ -11,11 +11,12 @@ namespace Sitrep.Core
         public bool RadioEffect { get; }
         public float SignalQuality { get; }
         public float DspDepth { get; }
+        public float SquelchVolume { get; }
         public Sitrep.Config.PlayerDspConfig PlayerDsp { get; }
 
         public SpeechJob(ChatMessage message, string player, string voice, bool isBlacklisted,
             float speed, float volume, bool radioEffect, float signalQuality, float dspDepth,
-            Sitrep.Config.PlayerDspConfig playerDsp)
+            float squelchVolume, Sitrep.Config.PlayerDspConfig playerDsp)
         {
             Message = message;
             Player = player;
@@ -26,6 +27,7 @@ namespace Sitrep.Core
             RadioEffect = radioEffect;
             SignalQuality = signalQuality;
             DspDepth = dspDepth;
+            SquelchVolume = squelchVolume;
             PlayerDsp = playerDsp;
         }
     }
