@@ -4,6 +4,6 @@ namespace Sitrep
     {
         public const string PLUGIN_GUID = "dev.kilo.sitrep";
         public const string PLUGIN_NAME = "SITREP";
-        public const string PLUGIN_VERSION = "1.0.0";
+        public const string PLUGIN_VERSION = "1.0.1";
     }
 }
