@@ -35,7 +35,8 @@ namespace Sitrep.Download
 
                 var total = response.Content.Headers.ContentLength ?? -1;
                 using var stream = await response.Content.ReadAsStreamAsync();
-                using var fileStream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true);
+                using (var fileStream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
+                {
 
                 var buffer = new byte[81920];
                 long read = 0;
@@ -47,6 +48,7 @@ namespace Sitrep.Download
                     onProgress?.Invoke(read, total);
                 }
                 await fileStream.FlushAsync();
+                } // Release the exclusive writer before validation and atomic installation.
 
                 if (!ModelResource.ValidateFile(tempPath, resource))
                     throw new InvalidDataException($"Downloaded {resource.FileName} failed integrity validation");
